@@ -81,6 +81,14 @@ const FORWARDS: Record<string, Forward> = {
       ["POST", /^\/upload\/youtube\/v3\/thumbnails\/set$/, "youtube.set_thumbnail"],
     ],
   ),
+  pinterest: social(
+    [{ host: "api.pinterest.com", path: /^\/v5\/(?:user_account|boards|pins|media)(?:\/|$)/ }],
+    [
+      ["POST", /^\/v5\/pins$/, "pinterest.create_pin"],
+      ["GET", /^\/v5\/user_account$/, "pinterest.profile"],
+      ["GET", /^\/v5\/boards$/, "pinterest.list_boards"],
+    ],
+  ),
   exa: {
     targets: [{ host: "api.exa.ai", path: /^\/(?:search|contents|answer|findSimilar)$/ }],
     access: "internal",

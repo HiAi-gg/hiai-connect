@@ -361,7 +361,7 @@ function socialRefreshRequest(
   if (provider === "tiktok") {
     fields.client_key = client.clientId;
     fields.client_secret = client.clientSecret;
-  } else {
+  } else if (platform.tokenAuth === "body") {
     fields.client_id = client.clientId;
     fields.client_secret = client.clientSecret;
   }
@@ -371,6 +371,9 @@ function socialRefreshRequest(
     headers: {
       "content-type": "application/x-www-form-urlencoded",
       accept: "application/json",
+      ...(platform.tokenAuth === "basic"
+        ? { authorization: basicAuthorization(client.clientId, client.clientSecret) }
+        : {}),
     },
     body: new URLSearchParams(fields).toString(),
     timeoutMs: deps.config.refreshTimeoutMs,

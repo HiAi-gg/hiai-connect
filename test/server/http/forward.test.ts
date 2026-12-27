@@ -20,6 +20,7 @@ const ACCOUNT: Record<string, string> = {
   instagram: "102",
   threads: "103",
   youtube: "channel-1",
+  pinterest: "104",
 };
 let database: Database;
 let deps: AppDeps;
@@ -146,6 +147,7 @@ test("passes multipart bytes and provider errors through", async () => {
 test("reaches only the API of the connected provider", async () => {
   const x = await connect("x");
   const instagram = await connect("instagram");
+  const pinterest = await connect("pinterest");
   const refused: Array<[string, string]> = [
     [x, "https://evil.example/2/tweets"],
     [x, "http://api.x.com/2/tweets"],
@@ -158,6 +160,8 @@ test("reaches only the API of the connected provider", async () => {
     [instagram, "https://graph.instagram.com/refresh_access_token"],
     [instagram, "https://graph.facebook.com/me/accounts?fields=id,access_token"],
     [instagram, "https://graph.instagram.com/me?access_token=other"],
+    [pinterest, "https://api.pinterest.com/v5/oauth/token"],
+    [pinterest, "https://api.pinterest.com/v5/ad_accounts"],
   ];
   for (const [id, url] of refused) {
     const answer = await forward(id, url);
@@ -221,6 +225,26 @@ test("renews a moved token before use and keeps the new one", async () => {
     "/2/users/me",
   ]);
   expect(sent[2]?.headers.get("authorization")).toBe("Bearer synthetic-a2");
+});
+
+test("publishes a Pin and keeps the renewal key when Pinterest does not send a new one", async () => {
+  deps.config.appCredentials.pinterest = { clientId: "p-app", clientSecret: "synthetic-s" };
+  const id = await connect("pinterest", { tokenExpiresAt: later(2) });
+  provider = (url) =>
+    url.endsWith("/oauth/token")
+      ? Response.json({ access_token: "synthetic-p2", expires_in: 120 })
+      : Response.json({ id: "7" }, { status: 201 });
+  const pins = "https://api.pinterest.com/v5/pins";
+  for (let turn = 0; turn < 2; turn += 1)
+    expect((await forward(id, pins, { method: "POST", body: "{}" })).status).toBe(201);
+  const renewals = sent.filter((item) => item.url.endsWith("/oauth/token"));
+  expect(renewals).toHaveLength(2);
+  for (const item of renewals) {
+    expect(item.headers.get("authorization")).toMatch(/^Basic /);
+    expect(new URLSearchParams(String(item.init.body)).get("refresh_token")).toBe("synthetic-r1");
+    expect(String(item.init.body)).not.toContain("synthetic-s");
+  }
+  expect(sent.at(-1)?.headers.get("authorization")).toBe("Bearer synthetic-p2");
 });
 
 test("does not renew a token that has time left, and the background job renews the rest", async () => {

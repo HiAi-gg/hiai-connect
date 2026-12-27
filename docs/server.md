@@ -88,7 +88,7 @@ A service that already has its own provider code can keep it and give the creden
 
 The body and the content type pass through unchanged, up to 32 MB. The answer is the provider's own status, body and a few headers, with `x-connect-forwarded: 1`. Without that header the answer comes from Connect: a status below 500 means that nothing was sent, and 502 or 504 means that the result is unknown.
 
-Forwarding works for X, LinkedIn, Instagram, Threads, YouTube, Exa and Firecrawl, and only to their API addresses. Token addresses are refused. Writes to social networks need `operations.execute:publish`.
+Forwarding works for X, LinkedIn, Instagram, Threads, YouTube, Pinterest, Exa and Firecrawl, and only to their API addresses. Token addresses are refused. Writes to social networks need `operations.execute:publish`.
 
 To move a token that you already have, send `tokenExpiresAt` with the credentials to `POST /connections` or `/reconnect`. Connect then renews it, so stop renewing it yourself.
 
