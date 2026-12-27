@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+- Server: an account that was moved in counts as working after its first accepted request. Before, the overview asked for attention although nothing was wrong.
+- Server: services can ask about one letter with `email.send`, next to `email.campaign`.
+- Server: the overview says which service owns an account and where to sign in again or disconnect it.
+
 ## 0.4.1
 
 - Server: requests to Pinterest can be forwarded too.

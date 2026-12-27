@@ -219,6 +219,12 @@ export async function forwardRequest(
       }
       const secret = secretOf(openCredential(deps.config, row as never));
       answer = await send(watched, { url, method, body, secret, forward, request });
+      if (answer.ok) {
+        // The provider accepted the credential, so the connection is known to work.
+        await deps.database.sql`
+          UPDATE connections SET health = ${"healthy"}
+          WHERE id = ${connectionId} AND health = ${"unknown"} AND status = ${"active"}`;
+      }
       return { status: answer.status };
     },
   });

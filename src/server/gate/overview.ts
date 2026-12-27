@@ -1,5 +1,6 @@
 import type { AppDeps } from "../deps.js";
 import { operationsForProvider } from "../operations/fixed.js";
+import { ROLES } from "../providers/catalog.js";
 import { operationAccess } from "./actions.js";
 
 type Row = {
@@ -17,6 +18,7 @@ type Row = {
   updated_at: Date | string;
   has_credential: boolean;
   bound_resources: Record<string, unknown>;
+  source_service: string | null;
 };
 
 /** Drizzle turns off date parsing on the shared client, so raw queries may return text. */
@@ -34,7 +36,7 @@ export async function overview(deps: AppDeps) {
       SELECT id, display_name, source_service FROM projects ORDER BY display_name, id`,
     sql<Row[]>`
       SELECT id, project_id, provider, auth_kind, status, health, display_name, scopes,
-        verified_scopes, token_expires_at, refresh_generation, updated_at, bound_resources,
+        verified_scopes, token_expires_at, refresh_generation, updated_at, bound_resources, source_service,
         ciphertext IS NOT NULL AS has_credential
       FROM connections ORDER BY provider, id`,
     sql<{ service_id: string; project_id: string; scopes: string[] }[]>`
@@ -119,8 +121,15 @@ export async function overview(deps: AppDeps) {
         enforced: routes
           .filter((item) => item.connection_id === row.id)
           .map((item) => ({ projectId: item.project_id, operation: item.operation })),
-        revoke: "Revoke here, then remove the app at the provider",
-        recovery: "Reconnect the same account. Projects and rules stay in place",
+        ownedBy: row.source_service === ROLES.publish ? row.source_service : null,
+        revoke:
+          row.source_service === ROLES.publish
+            ? `Disconnect the account in ${row.source_service}`
+            : "Revoke here, then remove the app at the provider",
+        recovery:
+          row.source_service === ROLES.publish
+            ? `Sign in again in ${row.source_service}. Rules stay in place`
+            : "Reconnect the same account. Projects and rules stay in place",
       };
     }),
     external: deps.config.external,
@@ -174,7 +183,10 @@ function operationsOf(row: Row, used: Array<{ classification: string }>): string
 function problemsOf(row: Row): Problem[] {
   if (row.status === "revoked") return [];
   const problems: Problem[] = [];
-  const reconnect = "Reconnect this account";
+  const reconnect =
+    row.source_service === ROLES.publish
+      ? `Sign in again in ${row.source_service}`
+      : "Reconnect this account";
   if (!row.has_credential) {
     problems.push({
       code: "credential_missing",
@@ -200,7 +212,8 @@ function problemsOf(row: Row): Problem[] {
         : { code: row.health, message: "The provider refused the last renewal", fix: reconnect },
     );
   }
-  if (row.verified_scopes.length === 0) {
+  // A key has no list of permissions, and a moved account proves itself by a successful request.
+  if (row.verified_scopes.length === 0 && row.health !== "healthy" && row.auth_kind !== "api_key") {
     problems.push({
       code: "permissions_unknown",
       message: "The provider has not confirmed any permission",
