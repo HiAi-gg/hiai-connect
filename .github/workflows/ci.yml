@@ -27,11 +27,15 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run check
-      - run: PGPASSWORD=synthetic psql -h 127.0.0.1 -U postgres -c 'CREATE DATABASE connect_test'
+      - name: The server refuses the postgres role, so it gets its own
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "CREATE ROLE connect_test LOGIN PASSWORD 'synthetic'" -c 'CREATE DATABASE connect_test OWNER connect_test'
+        env:
+          PGPASSWORD: synthetic
       - run: bun test
         env:
           TEST_POSTGRES_URL: postgres://postgres:synthetic@127.0.0.1:5432/postgres
-          DATABASE_URL: postgres://postgres:synthetic@127.0.0.1:5432/connect_test
+          DATABASE_URL: postgres://connect_test:synthetic@127.0.0.1:5432/connect_test
       - run: bun run demo
       - run: bun run console:build
       - run: bun run console:check
