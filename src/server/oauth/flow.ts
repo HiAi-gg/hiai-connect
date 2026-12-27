@@ -529,7 +529,7 @@ async function consumeState(
 }
 
 export async function exchangeCode(
-  deps: AppDeps,
+  deps: Pick<AppDeps, "config" | "fetchImpl" | "sleep" | "log">,
   input: {
     provider: OauthProvider;
     code: string;

@@ -156,8 +156,12 @@ async function run(
   if (operation === "facebook.profile")
     return readJson(input, token, "GET", `${FACEBOOK_GRAPH_ORIGIN}/me?fields=id,name`, []);
   if (operation === "facebook.publish_feed") return facebookPublish(input, token);
-  if (operation === "linkedin.profile")
-    return readJson(input, token, "GET", `${LINKEDIN_ORIGIN}/v2/me`, []);
+  if (operation === "linkedin.profile") {
+    // Page permissions do not include the sign-in profile, and the other way round.
+    const page = input.bound.accountId?.includes(":organization:");
+    const path = page ? "/v2/me?projection=(id)" : "/v2/userinfo";
+    return readJson(input, token, "GET", LINKEDIN_ORIGIN + path, []);
+  }
   if (operation === "linkedin.social_actions") return linkedinActions(input, token);
   if (operation === "linkedin.ugc_post") return linkedinPublish(input, token);
   if (operation === "threads.profile") return threadsProfile(input, token);

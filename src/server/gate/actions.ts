@@ -1,4 +1,4 @@
-import type { Access } from "../../index.js";
+import type { Access } from "../../core/types.js";
 import { writeScopeFor } from "../operations/fixed.js";
 import { restOperation } from "../operations/rest.js";
 

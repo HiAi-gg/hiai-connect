@@ -17,6 +17,8 @@ type Route = {
     body: Body;
     url: URL;
     id: string;
+    /** The address the owner uses for this server. */
+    origin: string;
   }): Promise<unknown>;
 };
 
@@ -95,6 +97,12 @@ const ROUTES: Route[] = [
         title: item.title,
         offline: item.offline,
         needsCredential: item.needsCredential,
+        resource: item.resource
+          ? { name: item.resource.name, hint: item.resource.hint }
+          : (item.resource ?? undefined),
+        signIn: item.signIn
+          ? { developerToken: item.signIn.developerToken, findsAccount: item.signIn.findsAccount }
+          : undefined,
         operations: service.operations(item.id),
       })),
     }),
@@ -132,6 +140,32 @@ const ROUTES: Route[] = [
         ...(body.credential === undefined ? {} : { credential: text(body, "credential") }),
         ...(body.expiresAt === undefined ? {} : { expiresAt: text(body, "expiresAt") }),
       }),
+  },
+  {
+    method: "POST",
+    path: /^\/v1\/sign-in$/,
+    owner: true,
+    run({ service, body, origin }) {
+      const project = optional(body, "project");
+      const adapter = optional(body, "adapter");
+      const label = optional(body, "label");
+      const connectionId = optional(body, "connectionId");
+      const developerToken = optional(body, "developerToken");
+      return service.startSignIn(
+        {
+          resources: body.resources === undefined ? [] : list(body, "resources"),
+          clientId: text(body, "clientId"),
+          clientSecret: text(body, "clientSecret"),
+          ...(project ? { project } : {}),
+          ...(adapter ? { adapter } : {}),
+          ...(label ? { label } : {}),
+          ...(connectionId ? { connectionId } : {}),
+          ...(developerToken ? { developerToken } : {}),
+          ...(body.operations === undefined ? {} : { operations: list(body, "operations") }),
+        },
+        origin,
+      );
+    },
   },
   {
     method: "POST",
@@ -317,6 +351,8 @@ function scoped(service: Service, who: Principal) {
 export type HandlerOptions = {
   /** Serves files that need no token, for example the console. Returns null for other paths. */
   assets?: (path: string) => Promise<Response | null>;
+  /** Public address, when a proxy stands in front of the server. */
+  publicUrl?: string;
 };
 
 /** A plain fetch handler. Serve it with Bun, or mount it in an existing server. */
@@ -325,6 +361,10 @@ export function createHandler(service: Service, options: HandlerOptions = {}) {
     try {
       const url = new URL(request.url);
       if (url.pathname === "/health") return Response.json({ status: "ok" });
+      const origin = options.publicUrl?.replace(/\/$/, "") ?? url.origin;
+      if (request.method === "GET" && url.pathname === "/oauth/callback") {
+        return await signedIn(service, url);
+      }
       if (request.method === "GET" && !url.pathname.startsWith("/v1/")) {
         const asset = await options.assets?.(url.pathname);
         if (asset) return asset;
@@ -340,7 +380,7 @@ export function createHandler(service: Service, options: HandlerOptions = {}) {
         if (route.owner) service.requireOwner(who);
         const body = request.method === "GET" ? {} : await readBody(request);
         const id = match[1] ? decodeURIComponent(match[1]) : "";
-        return Response.json(await route.run({ service, who, body, url, id }));
+        return Response.json(await route.run({ service, who, body, url, id, origin }));
       }
       throw new ConnectError("not_found", undefined, 404);
     } catch (error) {
@@ -355,6 +395,42 @@ export function createHandler(service: Service, options: HandlerOptions = {}) {
       return Response.json({ error: { code: "internal_error" } }, { status: 500 });
     }
   };
+}
+
+/** The page that the provider sends the owner back to. It holds no data from the address. */
+async function signedIn(service: Service, url: URL): Promise<Response> {
+  let title = "Connected";
+  let detail = "You can close this page and return to the console.";
+  let status = 200;
+  try {
+    const connection = await service.finishSignIn(
+      url.searchParams.get("state") ?? "",
+      url.searchParams.get("error") ? "" : (url.searchParams.get("code") ?? ""),
+    );
+    if (connection.status !== "active") {
+      title = "Signed in, but the account needs attention";
+      detail = connection.fix ?? detail;
+    }
+  } catch (error) {
+    if (!(error instanceof ConnectError)) throw error;
+    title = "Not connected";
+    detail = error.message;
+    status = error.status;
+  }
+  const safe = (value: string) =>
+    value.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
+  return new Response(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${safe(title)}</title><body style="font:1rem/1.5 system-ui;max-width:32rem;margin:20vh auto;padding:0 1rem"><h1>${safe(title)}</h1><p>${safe(detail)}</p></body></html>`,
+    {
+      status,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+        "cache-control": "no-store",
+        "referrer-policy": "no-referrer",
+      },
+    },
+  );
 }
 
 async function readBody(request: Request): Promise<Body> {

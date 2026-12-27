@@ -81,7 +81,7 @@ export const SOCIAL_PLATFORMS: Record<SocialOauthProvider, SocialPlatform> = {
     refreshable: true,
   },
   threads: {
-    authUrl: "https://threads.net/oauth/authorize",
+    authUrl: "https://threads.com/oauth/authorize",
     tokenUrl: "https://graph.threads.net/oauth/access_token",
     scopes: ["threads_basic", "threads_content_publish", "threads_manage_insights"],
     scopeJoin: " ",

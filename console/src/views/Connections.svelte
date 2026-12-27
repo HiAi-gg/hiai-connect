@@ -2,7 +2,7 @@
 import EmptyState from "@hiai-gg/hiai-ui/components/EmptyState.svelte";
 import StatusBadge from "@hiai-gg/hiai-ui/components/StatusBadge.svelte";
 import { Alert } from "@hiai-gg/hiai-ui/components/ui/alert/index";
-import { Button } from "@hiai-gg/hiai-ui/components/ui/button/index";
+import { Button, buttonVariants } from "@hiai-gg/hiai-ui/components/ui/button/index";
 import { ConfirmDialog } from "@hiai-gg/hiai-ui/components/ui/confirm-dialog/index";
 import { Input } from "@hiai-gg/hiai-ui/components/ui/input/index";
 import { Label } from "@hiai-gg/hiai-ui/components/ui/label/index";
@@ -34,6 +34,11 @@ let adapter = $state("");
 let label = $state("");
 let resources = $state("");
 let credential = $state("");
+let clientId = $state("");
+let clientSecret = $state("");
+let developerToken = $state("");
+let again = $state<Connection | null>(null);
+let signInUrl = $state("");
 const chosen = $derived(adapters.find((item) => item.id === adapter));
 const stopped = (name: string) => pauses.filter((item) => item.project === name);
 
@@ -65,21 +70,38 @@ async function act(work: () => Promise<unknown>) {
   busy = false;
 }
 
+const app = () => ({
+  clientId: clientId.trim(),
+  clientSecret: clientSecret.trim(),
+  ...(developerToken ? { developerToken: developerToken.trim() } : {}),
+});
+
 const add = () =>
   act(async () => {
     const target = project || newProject.trim();
     if (!project) await api.addProject(target);
-    await api.addConnection({
+    const input = {
       project: target,
       adapter,
       label,
       resources: resources.split(/[\s,]+/).filter(Boolean),
-      ...(credential ? { credential } : {}),
-    });
+    };
+    if (chosen?.signIn) signInUrl = (await api.signIn({ ...input, ...app() })).url;
+    else await api.addConnection({ ...input, ...(credential ? { credential } : {}) });
     project = target;
-    label = resources = credential = newProject = "";
+    label = resources = credential = newProject = clientId = clientSecret = developerToken = "";
     adding = false;
   });
+
+const signInAgain = () =>
+  act(async () => {
+    if (!again) return;
+    signInUrl = (await api.signIn({ connectionId: again.id, ...app() })).url;
+    again = null;
+    clientId = clientSecret = developerToken = "";
+  });
+
+const signsIn = (item: Connection) => adapters.find((one) => one.id === item.adapter)?.signIn;
 
 $effect(() => void act(async () => {}));
 </script>
@@ -90,6 +112,51 @@ $effect(() => void act(async () => {}));
   {/snippet}
 </Heading>
 {#if error}<Alert variant="destructive" class="mb-4">{error}</Alert>{/if}
+
+{#if signInUrl}
+  <Alert class="mb-6" title="Continue at the provider">
+    <p>Sign in on the provider's page and allow access. The link works for 10 minutes. Then come back here.</p>
+    <div class="mt-3 flex flex-wrap gap-2">
+      <a href={signInUrl} target="_blank" rel="noreferrer" class={buttonVariants({ size: "sm" })}>Open the sign-in page</a>
+      <Button variant="outline" size="sm" disabled={busy} onclick={() => act(async () => { signInUrl = ""; })}>I have signed in</Button>
+    </div>
+  </Alert>
+{/if}
+
+{#snippet ownApp(developer: boolean)}
+  <div class="space-y-2">
+    <Label for="client-id">Client id of your app</Label>
+    <Input id="client-id" autocomplete="off" bind:value={clientId} required />
+  </div>
+  <div class="space-y-2">
+    <Label for="client-secret">Client secret</Label>
+    <Input id="client-secret" type="password" autocomplete="off" bind:value={clientSecret} required />
+  </div>
+  {#if developer}
+    <div class="space-y-2">
+      <Label for="developer-token">Developer token</Label>
+      <Input id="developer-token" type="password" autocomplete="off" bind:value={developerToken} required />
+    </div>
+  {/if}
+  <p class="break-words text-sm text-muted-foreground sm:col-span-2">Create an app at the provider and allow this return address: {location.origin}/oauth/callback. The secret is stored encrypted and is never shown again.</p>
+{/snippet}
+
+{#if again}
+  <form
+    class="mb-8 grid gap-4 rounded-lg border border-border p-4 sm:grid-cols-2"
+    onsubmit={(event) => {
+      event.preventDefault();
+      void signInAgain();
+    }}
+  >
+    <h2 class="font-medium sm:col-span-2">Sign in again: {again.label}</h2>
+    {@render ownApp(signsIn(again)?.developerToken ?? false)}
+    <div class="flex gap-2 sm:col-span-2">
+      <Button type="submit" disabled={busy}>Continue</Button>
+      <Button variant="outline" onclick={() => (again = null)}>Cancel</Button>
+    </div>
+  </form>
+{/if}
 
 {#if adding}
   <form
@@ -111,18 +178,23 @@ $effect(() => void act(async () => {}));
       <Label for="label">Name</Label>
       <Input id="label" bind:value={label} required maxlength={100} />
     </div>
-    <div class="space-y-2">
-      <Label for="resources">Resources, separated by spaces</Label>
-      <Input id="resources" bind:value={resources} required placeholder={adapter === "github" ? "owner/repository" : "site:garden"} />
-    </div>
-    {#if chosen?.needsCredential}
+    {#if chosen?.resource !== null}
+      <div class="space-y-2">
+        <Label for="resources">Resources, separated by spaces</Label>
+        <Input id="resources" bind:value={resources} required={!chosen?.signIn?.findsAccount} />
+        <p class="text-sm text-muted-foreground">{chosen?.resource?.hint ?? "For example site:garden"}</p>
+      </div>
+    {/if}
+    {#if chosen?.signIn}
+      {@render ownApp(chosen.signIn.developerToken)}
+    {:else if chosen?.needsCredential}
       <div class="space-y-2 sm:col-span-2">
-        <Label for="credential">Access token from the service</Label>
+        <Label for="credential">Key or token from the service</Label>
         <Input id="credential" type="password" autocomplete="off" bind:value={credential} required />
         <p class="text-sm text-muted-foreground">Stored encrypted. It is never shown again.</p>
       </div>
     {/if}
-    <div class="sm:col-span-2"><Button type="submit" disabled={busy}>{busy ? "Checking access…" : "Add and check"}</Button></div>
+    <div class="sm:col-span-2"><Button type="submit" disabled={busy}>{busy ? "Checking access…" : chosen?.signIn ? "Continue to sign in" : "Add and check"}</Button></div>
   </form>
 {/if}
 
@@ -153,7 +225,7 @@ $effect(() => void act(async () => {}));
             <div class="flex flex-wrap items-center gap-2"><span class="text-base font-medium">{item.label}</span><StatusBadge {...STATUS[item.status]} /></div>
             <p class="mt-1 break-words">{item.resources.join(", ")}</p>
             <p class="mt-1 break-words text-muted-foreground">{item.operations.join(", ")}</p>
-            {#if item.fix && item.status !== "revoked"}<p class="mt-2 text-destructive">{item.fix}</p>{/if}
+            {#if item.fix && item.status !== "revoked"}<p class="mt-2 {item.status === 'active' ? 'text-muted-foreground' : 'text-destructive'}">{item.fix}</p>{/if}
           </div>
           <div class="text-muted-foreground">
             <p>Checked: {when(item.checkedAt)}</p>
@@ -162,6 +234,7 @@ $effect(() => void act(async () => {}));
           {#if item.status !== "revoked"}
             <div class="flex gap-2">
               <Button variant="outline" size="sm" disabled={busy} onclick={() => act(() => api.check(item.id))}>Check</Button>
+              {#if signsIn(item)}<Button variant="outline" size="sm" disabled={busy} onclick={() => { adding = false; again = item; }}>Sign in again</Button>{/if}
               <Button variant="ghost" size="sm" disabled={busy} onclick={() => (revoking = item)}>Revoke</Button>
             </div>
           {/if}
