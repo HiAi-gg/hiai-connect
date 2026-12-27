@@ -67,11 +67,11 @@ if (!folder) {
       maxBuffer: 1 << 30,
     },
   );
-  // GitHub's own noreply addresses are public. Any other address in a commit is a leak.
+  // The addresses of GitHub, Dependabot and Claude are public. Any other address in a commit is a leak.
   const history = new TextDecoder("latin1")
     .decode(log.stdout)
     .replace(/^.* <[^>]*@users\.noreply\.github\.com>$/gm, "")
-    .replace(/^(.*)<noreply@(?:github|anthropic)\.com>$/gm, "$1");
+    .replace(/^(.*)<(?:noreply@(?:github|anthropic)|support@github)\.com>$/gm, "$1");
   if (/^[^+\- ].* <[^<>\s]+@[^<>\s]+>$/m.test(history)) found.push("git history: e-mail address");
   const lower = history.toLowerCase();
   for (const [index, term] of terms.entries()) {

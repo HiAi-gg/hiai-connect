@@ -19,6 +19,8 @@ git config core.hooksPath .githooks
 
 This runs `bun scripts/check-release.ts` before each push. The same check runs on every pull request and before a release: it looks for tokens, private addresses, e-mail addresses and unexpected files in the sources, the whole history and the package. Put words that must never appear, one per line, in `.private-terms`. Git ignores that file.
 
+Name your branch `change/<topic>`. The repository refuses other names, so that a branch from another project cannot be pushed here by mistake.
+
 ## Rules
 
 - Use synthetic data only. Never commit credentials, real accounts or logs.
