@@ -28,11 +28,11 @@ The client secret and the tokens are stored encrypted. Tokens are renewed shortl
 
 ## What an operation may do
 
-| Access     | Meaning                                  | Example                   |
-| ---------- | ---------------------------------------- | ------------------------- |
-| `read`     | Changes nothing                          | `ga4.run_report`          |
-| `draft`    | Saves something that is not public       | `devto.article.draft`     |
-| `internal` | Costs money but is not visible to others | `openai.response.create`  |
-| `write`    | Is public or changes the account         | `linkedin.ugc_post`       |
+| Access     | Meaning                                  | Example                  |
+| ---------- | ---------------------------------------- | ------------------------ |
+| `read`     | Changes nothing                          | `ga4.run_report`         |
+| `draft`    | Saves something that is not public       | `devto.article.draft`    |
+| `internal` | Costs money but is not visible to others | `openai.response.create` |
+| `write`    | Is public or changes the account         | `linkedin.ugc_post`      |
 
 Without a rule, every operation asks you first. [Policies](policies.md) can allow or block by access.

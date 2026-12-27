@@ -12,7 +12,8 @@ import { join } from "node:path";
 /** Only these places belong to the project. A new top-level name must be added here on purpose. */
 const ALLOWED =
   /^(?:src|test|docs|examples|scripts|console|\.github|\.githooks)\/|^(?:README|CHANGELOG|SECURITY|CONTRIBUTING)\.md$|^(?:LICENSE|Dockerfile|package\.json|bun\.lock|biome\.json|tsconfig\.json|\.gitignore|\.dockerignore)$/;
-const FORBIDDEN_FILE = /(?:^|\/)\.env|\.(?:pem|key|p12|pfx|dump|sqlite|log|map|bak|har)$|(?:^|\/)id_(?:rsa|ed25519)/i;
+const FORBIDDEN_FILE =
+  /(?:^|\/)\.env|\.(?:pem|key|p12|pfx|dump|sqlite|log|map|bak|har)$|(?:^|\/)id_(?:rsa|ed25519)/i;
 const PATTERNS: Record<string, RegExp> = {
   "private key": /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   "provider token":
@@ -50,9 +51,12 @@ if (process.argv.includes("--require-terms") || process.env.REQUIRE_PRIVATE_TERM
 const found: string[] = [];
 if (!folder) {
   // Deleted lines, commit messages and author names are published as well.
-  const log = Bun.spawnSync(["git", "log", "-p", "--all", "--format=%H%n%an <%ae>%n%cn <%ce>%n%B"], {
-    maxBuffer: 1 << 30,
-  });
+  const log = Bun.spawnSync(
+    ["git", "log", "-p", "--all", "--format=%H%n%an <%ae>%n%cn <%ce>%n%B"],
+    {
+      maxBuffer: 1 << 30,
+    },
+  );
   // GitHub's own noreply addresses are public. Any other address in a commit is a leak.
   const history = new TextDecoder("latin1")
     .decode(log.stdout)

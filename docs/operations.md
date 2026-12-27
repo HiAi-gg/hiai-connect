@@ -25,5 +25,5 @@ Back up, read the [changelog](../CHANGELOG.md), install the new version and star
 | Stop an agent now            | `hiai-connect pause <project> "*" --reason "..."`                                   |
 | A token leaked               | `hiai-connect token revoke <name>`                                                  |
 | A provider credential leaked | Revoke it at the provider, then `hiai-connect connection revoke <id>`               |
-| A provider ended the access  | Connections, "Sign in again"                                                         |
+| A provider ended the access  | Connections, "Sign in again"                                                        |
 | A receipt is `unknown`       | Look at the provider, then `hiai-connect reconcile <receipt> succeeded` or `failed` |

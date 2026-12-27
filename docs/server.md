@@ -11,61 +11,68 @@ docker run -d --env-file connect.env -p 127.0.0.1:3000:3000 hiai-connect-server
 
 From a clone: `bun run server`. The schema is created on the first start. `/health` and `/ready` need no token.
 
-| Variable                                                       | Meaning                                                                     |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `DATABASE_URL`                                                 | Its own PostgreSQL database                                                 |
-| `CONNECT_KEK_RING`                                             | Encryption keys: `{"1":"<32 bytes in base64>"}`                             |
-| `CONNECT_KEK_VERSION`                                          | The key for new credentials. Keep old keys in the ring                      |
-| `CONNECT_SERVICE_TRUST`                                        | Callers, see below                                                          |
-| `CONNECT_PUBLIC_URL`                                           | Address of this server, used in sign-in                                     |
-| `CONNECT_RETURN_URL_ALLOWLIST`                                 | Exact pages to return to after a sign-in, separated by commas               |
-| `CONNECT_<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`               | Your app: `GOOGLE`, `X`, `LINKEDIN`, `YOUTUBE`                              |
-| `CONNECT_<PROVIDER>_APP_ID`, `_APP_SECRET`                     | Your app: `INSTAGRAM`, `FACEBOOK`, `THREADS`, `PINTEREST`                   |
-| `CONNECT_TIKTOK_CLIENT_KEY`, `CONNECT_TIKTOK_CLIENT_SECRET`    | Your TikTok app                                                             |
-| `CONNECT_ALLOW_LIVE_WRITES`                                    | `true` permits writes and paid calls. Off by default                        |
-| `CONNECT_REFRESH_WORKER`                                       | `true` for a second process, `bun src/server/worker.ts`, that renews tokens |
-| `CONNECT_EXTERNAL_CONNECTIONS`                                 | A note about access outside this server: `{"checkedOn":"...","items":[]}`   |
-| `CONNECT_CATALOG_EXTRA`                                        | Extra fields for `GET /api/v1/operations`                                   |
+| Variable                                                    | Meaning                                                                     |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `DATABASE_URL`                                              | Its own PostgreSQL database                                                 |
+| `CONNECT_KEK_RING`                                          | Encryption keys: `{"1":"<32 bytes in base64>"}`                             |
+| `CONNECT_KEK_VERSION`                                       | The key for new credentials. Keep old keys in the ring                      |
+| `CONNECT_SERVICE_TRUST`                                     | Callers, see below                                                          |
+| `CONNECT_PUBLIC_URL`                                        | Address of this server, used in sign-in                                     |
+| `CONNECT_RETURN_URL_ALLOWLIST`                              | Exact pages to return to after a sign-in, separated by commas               |
+| `CONNECT_<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`            | Your app: `GOOGLE`, `X`, `LINKEDIN`, `YOUTUBE`                              |
+| `CONNECT_<PROVIDER>_APP_ID`, `_APP_SECRET`                  | Your app: `INSTAGRAM`, `FACEBOOK`, `THREADS`, `PINTEREST`                   |
+| `CONNECT_TIKTOK_CLIENT_KEY`, `CONNECT_TIKTOK_CLIENT_SECRET` | Your TikTok app                                                             |
+| `CONNECT_ALLOW_LIVE_WRITES`                                 | `true` permits writes and paid calls. Off by default                        |
+| `CONNECT_REFRESH_WORKER`                                    | `true` for a second process, `bun src/server/worker.ts`, that renews tokens |
+| `CONNECT_EXTERNAL_CONNECTIONS`                              | A note about access outside this server: `{"checkedOn":"...","items":[]}`   |
+| `CONNECT_CATALOG_EXTRA`                                     | Extra fields for `GET /api/v1/operations`                                   |
 
 ## Callers
 
 ```json
-[{ "serviceId": "blog", "issuer": "blog", "secret": "<long random value>", "scopes": ["operations.execute"] }]
+[
+  {
+    "serviceId": "blog",
+    "issuer": "blog",
+    "secret": "<long random value>",
+    "scopes": ["operations.execute"]
+  }
+]
 ```
 
 A caller sends `Authorization: Bearer <JWT>`, signed with HS256 and its secret. Claims: `iss` is the issuer, `sub` the service id, `aud` is `hiai-connect`, then `iat`, `nbf`, `exp` and `scopes`. `actor` names the person behind the call. The token cannot ask for more than the entry allows.
 
 A caller also needs a grant for each project. Three names have a role: `admin` manages projects, grants and rules, `post` publishes to social networks, and `marketing` reads shared analytics.
 
-| Scope                                                                 | Allows                          |
-| --------------------------------------------------------------------- | ------------------------------- |
-| `projects.read`, `projects.write`                                     | Projects and grants             |
-| `connections.read`, `connections.write`, `connections.revoke`         | Accounts                        |
-| `oauth.start`                                                         | Start a sign-in                 |
-| `operations.execute`                                                  | Reads                           |
-| `operations.execute:publish`, `:ads.write`, `:ga4.write`, `:write`    | The matching writes             |
-| `actions.submit`                                                      | Ask before the caller's own action |
-| `control.read`, `control.write`, `approvals.decide`                   | Rules and decisions, `admin` only |
+| Scope                                                              | Allows                             |
+| ------------------------------------------------------------------ | ---------------------------------- |
+| `projects.read`, `projects.write`                                  | Projects and grants                |
+| `connections.read`, `connections.write`, `connections.revoke`      | Accounts                           |
+| `oauth.start`                                                      | Start a sign-in                    |
+| `operations.execute`                                               | Reads                              |
+| `operations.execute:publish`, `:ads.write`, `:ga4.write`, `:write` | The matching writes                |
+| `actions.submit`                                                   | Ask before the caller's own action |
+| `control.read`, `control.write`, `approvals.decide`                | Rules and decisions, `admin` only  |
 
 ## Routes
 
 Everything below starts with `/api/v1`.
 
-| Route                                                       | Purpose                                        |
-| ----------------------------------------------------------- | ---------------------------------------------- |
-| `POST`, `GET /projects`                                     | Projects                                       |
-| `POST`, `PUT /grants`, `POST /grants/revoke`                | Which service may use a project                |
-| `POST /connections`, `GET /connections?projectId=`          | Add and list accounts                          |
-| `POST /connections/:id/reconnect`, `/refresh`, `/revoke`    | Replace, renew or delete a credential          |
-| `POST /connections/oauth/start`                             | Start a sign-in. Returns `authorizationUrl`    |
-| `GET /oauth/:provider/callback`                             | Return address to allow at the provider        |
-| `GET /operations`                                           | Available operations                           |
-| `POST /operations`                                          | Run one: `projectId`, `connectionId`, `operation`, `payload` |
-| `POST /actions/check`, `/begin`, `/complete`                | A decision and a receipt for the caller's own action |
-| `GET /control/overview`, `/activity`, `/comparison`         | State, records, old and new decisions side by side |
-| `PUT /control/policies`, `POST /control/policies/simulate`  | Save rules, or try them on past actions        |
-| `POST /control/approvals/decide`                            | Decide requests                                |
-| `POST /control/routes`                                      | Let rules decide one operation of one account  |
+| Route                                                      | Purpose                                                      |
+| ---------------------------------------------------------- | ------------------------------------------------------------ |
+| `POST`, `GET /projects`                                    | Projects                                                     |
+| `POST`, `PUT /grants`, `POST /grants/revoke`               | Which service may use a project                              |
+| `POST /connections`, `GET /connections?projectId=`         | Add and list accounts                                        |
+| `POST /connections/:id/reconnect`, `/refresh`, `/revoke`   | Replace, renew or delete a credential                        |
+| `POST /connections/oauth/start`                            | Start a sign-in. Returns `authorizationUrl`                  |
+| `GET /oauth/:provider/callback`                            | Return address to allow at the provider                      |
+| `GET /operations`                                          | Available operations                                         |
+| `POST /operations`                                         | Run one: `projectId`, `connectionId`, `operation`, `payload` |
+| `POST /actions/check`, `/begin`, `/complete`               | A decision and a receipt for the caller's own action         |
+| `GET /control/overview`, `/activity`, `/comparison`        | State, records, old and new decisions side by side           |
+| `PUT /control/policies`, `POST /control/policies/simulate` | Save rules, or try them on past actions                      |
+| `POST /control/approvals/decide`                           | Decide requests                                              |
+| `POST /control/routes`                                     | Let rules decide one operation of one account                |
 
 New rules only record what they would do. `POST /control/routes` with `"enforced": true` lets them decide, for one operation at a time, and `false` returns to the previous checks.
 

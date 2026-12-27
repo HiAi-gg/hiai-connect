@@ -61,20 +61,20 @@ Deny wins over review, and review wins over allow. An action that no rule covers
 
 ## Services
 
-| Service                                                                            | You connect with     | Agents can                                          |
-| ---------------------------------------------------------------------------------- | -------------------- | --------------------------------------------------- |
-| Google Analytics, Search Console                                                   | Sign-in              | Read reports                                        |
-| Google Ads                                                                         | Sign-in              | Read results and keywords, create paused campaigns  |
-| ChatGPT Ads                                                                        | Key                  | Read campaigns and conversions                      |
-| X, Instagram, Facebook, Threads, LinkedIn, YouTube, Pinterest, TikTok              | Sign-in              | Read the profile and results, publish               |
-| Telegram, Bluesky                                                                  | Bot token, app password | Publish                                          |
-| DEV                                                                                | Key                  | Save drafts, publish articles                       |
-| GitHub                                                                             | Token                | Read a repository, create issues and comments       |
-| Cloudflare, Hostinger                                                              | Token                | Read a zone or domain, create Cloudflare DNS records |
-| Stripe                                                                             | Restricted key       | Read balance, charges and subscriptions             |
-| OpenAI, OpenRouter                                                                 | Key                  | List models, ask a model                            |
-| Exa, Firecrawl, SociaVault, HikerAPI, YouTube search                               | Key                  | Search and read public pages                        |
-| `sandbox`                                                                          | Nothing              | Try every rule offline                              |
+| Service                                                               | You connect with        | Agents can                                           |
+| --------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------- |
+| Google Analytics, Search Console                                      | Sign-in                 | Read reports                                         |
+| Google Ads                                                            | Sign-in                 | Read results and keywords, create paused campaigns   |
+| ChatGPT Ads                                                           | Key                     | Read campaigns and conversions                       |
+| X, Instagram, Facebook, Threads, LinkedIn, YouTube, Pinterest, TikTok | Sign-in                 | Read the profile and results, publish                |
+| Telegram, Bluesky                                                     | Bot token, app password | Publish                                              |
+| DEV                                                                   | Key                     | Save drafts, publish articles                        |
+| GitHub                                                                | Token                   | Read a repository, create issues and comments        |
+| Cloudflare, Hostinger                                                 | Token                   | Read a zone or domain, create Cloudflare DNS records |
+| Stripe                                                                | Restricted key          | Read balance, charges and subscriptions              |
+| OpenAI, OpenRouter                                                    | Key                     | List models, ask a model                             |
+| Exa, Firecrawl, SociaVault, HikerAPI, YouTube search                  | Key                     | Search and read public pages                         |
+| `sandbox`                                                             | Nothing                 | Try every rule offline                               |
 
 `hiai-connect adapters` prints every operation. [Connecting services](docs/services.md) explains keys, sign-in and renewal. To add a service, see [writing an adapter](docs/adapters.md).
 
