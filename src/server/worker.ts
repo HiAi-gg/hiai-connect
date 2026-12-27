@@ -37,6 +37,16 @@ export async function refreshDue(deps: AppDeps): Promise<number> {
   return refreshed;
 }
 
+/** Renews tokens that end soon. Locks make it safe to run in several processes. */
+export async function refreshLoop(deps: AppDeps): Promise<never> {
+  for (;;) {
+    await refreshDue(deps).catch(() =>
+      deps.log({ level: "error", action: "refresh", code: "internal_error" }),
+    );
+    await deps.sleep(60_000);
+  }
+}
+
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   config.buildSha = await resolveBuildSha(process.env.CONNECT_BUILD_SHA);
@@ -54,10 +64,7 @@ async function main(): Promise<void> {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     log: createLogger(),
   };
-  for (;;) {
-    await refreshDue(deps);
-    await deps.sleep(60_000);
-  }
+  await refreshLoop(deps);
 }
 
 if (import.meta.main) {

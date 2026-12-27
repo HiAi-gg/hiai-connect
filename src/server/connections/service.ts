@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { TransactionSql } from "postgres";
 import type { VerifiedActor } from "../auth/jwt.js";
-import { sealCredential } from "../credentials/store.js";
+import { openCredential, sealCredential } from "../credentials/store.js";
 import { lockEffectiveScopes, scopeDenial } from "../db/authority.js";
 import { withConnectionLock } from "../db/lock.js";
 import {
@@ -22,6 +22,8 @@ import type {
 import type { AppDeps } from "../deps.js";
 import { HttpError } from "../errors.js";
 import { optionalString, rejectUnknown, requireString } from "../http/body.js";
+import { type OutboundRequest, sendOutbound } from "../http/transport.js";
+import { basicAuthorization } from "../oauth/client-auth.js";
 import { BLUESKY_HANDLE } from "../operations/bluesky.js";
 import { operationsForProvider } from "../operations/fixed.js";
 import { REST_PROVIDERS } from "../operations/rest.js";
@@ -30,6 +32,7 @@ import {
   GOOGLE_SCOPE_ALLOWLIST,
   isPendingProvider,
   mappedAuthKind,
+  X_REVOKE_URL,
   X_SCOPE_ALLOWLIST,
 } from "../providers/catalog.js";
 import { isSocialOauthProvider, socialScopeAllowlist } from "../providers/social.js";
@@ -43,6 +46,7 @@ const CREATE_KEYS = [
   "scopes",
   "boundResources",
   "credentials",
+  "tokenExpiresAt",
   "legacyExternalId",
   "legacyPostizId",
   "sourceAccountId",
@@ -104,7 +108,7 @@ export async function createConnection(
     scopes: readScopes(provider, body),
     capabilities: capabilitiesFor(provider, authKind),
     health: "unknown",
-    tokenExpiresAt: null,
+    tokenExpiresAt: readExpiry(body),
     keyVersion: envelope.keyVersion,
     legacyExternalId: optionalString(body, "legacyExternalId", 200) ?? null,
     legacyPostizId: optionalString(body, "legacyPostizId", 200) ?? null,
@@ -164,7 +168,8 @@ export async function reconnectConnection(
   body: Record<string, unknown>,
   correlationId: string,
 ): Promise<PublicConnection> {
-  rejectUnknown(body, ["credentials"]);
+  rejectUnknown(body, ["credentials", "tokenExpiresAt"]);
+  const expiresAt = readExpiry(body);
   const existing = await findConnection(deps.database, connectionId);
   if (!existing) throw new HttpError(404, "connection_not_found");
   const access = await requireActorProject(deps.database, actor, existing.projectId);
@@ -203,7 +208,7 @@ export async function reconnectConnection(
           key_version = ${envelope.keyVersion},
           status = ${"active"},
           health = ${"unknown"},
-          token_expires_at = NULL,
+          token_expires_at = ${expiresAt?.toISOString() ?? null},
           refresh_generation = ${observedGeneration + 1},
           updated_at = ${now.toISOString()}
       WHERE id = ${row.id}
@@ -229,20 +234,23 @@ export async function revokeConnection(
   actor: VerifiedActor,
   connectionId: string,
   correlationId: string,
-): Promise<PublicConnection> {
+): Promise<PublicConnection & { providerRevocation: ProviderRevocation }> {
   const existing = await findConnection(deps.database, connectionId);
   if (!existing) throw new HttpError(404, "connection_not_found");
   const access = await requireActorProject(deps.database, actor, existing.projectId);
   requireScope(access.scopes, "connections.revoke");
   const now = deps.now();
+  let atProvider: OutboundRequest | null = null;
   await withConnectionLock(deps.database, existing.id, async (tx, row) => {
     const denial = scopeDenial(
       await lockEffectiveScopes(tx, actor, row.project_id),
       "connections.revoke",
     );
     if (denial) throw new HttpError(403, denial);
+    atProvider = providerRevokeRequest(deps, row);
     await clearRevokedCredential(tx, row, now);
   });
+  const providerRevocation = await revokeAtProvider(deps, atProvider);
   const updated = await findConnection(deps.database, existing.id);
   if (!updated) throw new HttpError(404, "connection_not_found");
   await insertAudit(deps.database, {
@@ -251,9 +259,48 @@ export async function revokeConnection(
     projectId: existing.projectId,
     connectionId: existing.id,
     action: "connection.revoke",
+    classification: `provider:${providerRevocation}`,
     correlationId,
   });
-  return toPublicConnection(updated);
+  return { ...toPublicConnection(updated), providerRevocation };
+}
+
+type ProviderRevocation = "revoked" | "unsupported" | "failed";
+
+/** X is the only connected provider here with a revoke call for the app. */
+function providerRevokeRequest(deps: AppDeps, row: RawConnection): OutboundRequest | null {
+  const client = deps.config.appCredentials.x;
+  if (row.provider !== "x" || !client || !row.ciphertext) return null;
+  const credential = openCredential(deps.config, row);
+  if (credential.kind !== "oauth") return null;
+  return {
+    url: X_REVOKE_URL,
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      authorization: basicAuthorization(client.clientId, client.clientSecret),
+    },
+    body: new URLSearchParams({
+      token: credential.accessToken,
+      token_type_hint: "access_token",
+    }).toString(),
+    timeoutMs: deps.config.refreshTimeoutMs,
+    allowedHosts: [new URL(X_REVOKE_URL).host],
+  };
+}
+
+/** The local copy is already gone. A failure here only means the app must be removed by hand. */
+async function revokeAtProvider(
+  deps: AppDeps,
+  request: OutboundRequest | null,
+): Promise<ProviderRevocation> {
+  if (!request) return "unsupported";
+  try {
+    const answer = await sendOutbound(request, deps);
+    return answer.status >= 200 && answer.status < 300 ? "revoked" : "failed";
+  } catch {
+    return "failed";
+  }
 }
 
 export async function revokeLocked(deps: AppDeps, connectionId: string): Promise<void> {
@@ -296,6 +343,15 @@ function readCredentials(body: Record<string, unknown>): Record<string, unknown>
   const record = credentials as Record<string, unknown>;
   rejectUnknown(record, CREDENTIAL_KEYS);
   return record;
+}
+
+/** Known expiry of an access token that another store issued. Without it, the first use renews. */
+function readExpiry(body: Record<string, unknown>): Date | null {
+  const raw = optionalString(body, "tokenExpiresAt", 40);
+  if (!raw) return null;
+  const date = new Date(raw);
+  if (!Number.isFinite(date.getTime())) throw new HttpError(400, "invalid_payload");
+  return date;
 }
 
 function readBound(body: Record<string, unknown>): BoundResources {
@@ -411,7 +467,7 @@ function buildBlob(
     if (!fits) throw new HttpError(400, "resource_not_bound");
     return { kind: "api_key", apiKey: requiredSecret(credentials, "apiKey") };
   }
-  if (isSocialOauthProvider(provider)) {
+  if (provider === "x" || isSocialOauthProvider(provider)) {
     if (authKind !== "oauth") throw new HttpError(400, "auth_kind_not_supported");
     assertSocialAccount(provider, bound.accountId);
     const accessToken = requiredSecret(credentials, "accessToken");
@@ -448,6 +504,7 @@ function authorizedUser(
 
 function assertSocialAccount(provider: string, accountId: string | undefined): void {
   const patterns: Record<string, RegExp> = {
+    x: /^\d{1,32}$/,
     instagram: /^\d{1,32}$/,
     facebook: /^\d{1,32}$/,
     threads: /^\d{1,32}$/,

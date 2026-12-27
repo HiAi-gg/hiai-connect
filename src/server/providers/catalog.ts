@@ -72,6 +72,7 @@ export const PENDING_PROVIDERS = [
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 export const X_TOKEN_URL = "https://api.x.com/2/oauth2/token";
+export const X_REVOKE_URL = "https://api.x.com/2/oauth2/revoke";
 export const X_AUTHORIZE_URL = "https://x.com/i/oauth2/authorize";
 export const CHATGPT_ADS_ORIGIN = "https://api.ads.openai.com";
 export const CHATGPT_ADS_BASE = `${CHATGPT_ADS_ORIGIN}/v1`;

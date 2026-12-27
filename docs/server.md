@@ -11,21 +11,21 @@ docker run -d --env-file connect.env -p 127.0.0.1:3000:3000 hiai-connect-server
 
 From a clone: `bun run server`. The schema is created on the first start. `/health` and `/ready` need no token.
 
-| Variable                                                    | Meaning                                                                     |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `DATABASE_URL`                                              | Its own PostgreSQL database and user. The `postgres` user is refused        |
-| `CONNECT_KEK_RING`                                          | Encryption keys: `{"1":"<32 bytes in base64>"}`                             |
-| `CONNECT_KEK_VERSION`                                       | The key for new credentials. Keep old keys in the ring                      |
-| `CONNECT_SERVICE_TRUST`                                     | Callers, see below                                                          |
-| `CONNECT_PUBLIC_URL`                                        | Address of this server, used in sign-in                                     |
-| `CONNECT_RETURN_URL_ALLOWLIST`                              | Exact pages to return to after a sign-in, separated by commas               |
-| `CONNECT_<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`            | Your app: `GOOGLE`, `X`, `LINKEDIN`, `YOUTUBE`                              |
-| `CONNECT_<PROVIDER>_APP_ID`, `_APP_SECRET`                  | Your app: `INSTAGRAM`, `FACEBOOK`, `THREADS`, `PINTEREST`                   |
-| `CONNECT_TIKTOK_CLIENT_KEY`, `CONNECT_TIKTOK_CLIENT_SECRET` | Your TikTok app                                                             |
-| `CONNECT_ALLOW_LIVE_WRITES`                                 | `true` permits writes and paid calls. Off by default                        |
-| `CONNECT_REFRESH_WORKER`                                    | `true` for a second process, `bun src/server/worker.ts`, that renews tokens |
-| `CONNECT_EXTERNAL_CONNECTIONS`                              | A note about access outside this server: `{"checkedOn":"...","items":[]}`   |
-| `CONNECT_CATALOG_EXTRA`                                     | Extra fields for `GET /api/v1/operations`                                   |
+| Variable                                                    | Meaning                                                                   |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `DATABASE_URL`                                              | Its own PostgreSQL database and user. The `postgres` user is refused      |
+| `CONNECT_KEK_RING`                                          | Encryption keys: `{"1":"<32 bytes in base64>"}`                           |
+| `CONNECT_KEK_VERSION`                                       | The key for new credentials. Keep old keys in the ring                    |
+| `CONNECT_SERVICE_TRUST`                                     | Callers, see below                                                        |
+| `CONNECT_PUBLIC_URL`                                        | Address of this server, used in sign-in                                   |
+| `CONNECT_RETURN_URL_ALLOWLIST`                              | Exact pages to return to after a sign-in, separated by commas             |
+| `CONNECT_<PROVIDER>_CLIENT_ID`, `_CLIENT_SECRET`            | Your app: `GOOGLE`, `X`, `LINKEDIN`, `YOUTUBE`                            |
+| `CONNECT_<PROVIDER>_APP_ID`, `_APP_SECRET`                  | Your app: `INSTAGRAM`, `FACEBOOK`, `THREADS`, `PINTEREST`                 |
+| `CONNECT_TIKTOK_CLIENT_KEY`, `CONNECT_TIKTOK_CLIENT_SECRET` | Your TikTok app                                                           |
+| `CONNECT_ALLOW_LIVE_WRITES`                                 | `true` permits writes and paid calls. Off by default                      |
+| `CONNECT_REFRESH_WORKER`                                    | `true` renews tokens in the background, shortly before they end           |
+| `CONNECT_EXTERNAL_CONNECTIONS`                              | A note about access outside this server: `{"checkedOn":"...","items":[]}` |
+| `CONNECT_CATALOG_EXTRA`                                     | Extra fields for `GET /api/v1/operations`                                 |
 
 ## Callers
 
@@ -68,11 +68,31 @@ Everything below starts with `/api/v1`.
 | `GET /oauth/:provider/callback`                            | Return address to allow at the provider                      |
 | `GET /operations`                                          | Available operations                                         |
 | `POST /operations`                                         | Run one: `projectId`, `connectionId`, `operation`, `payload` |
+| `POST /connections/:id/forward`                            | Send a request of your own with the stored credential        |
 | `POST /actions/check`, `/begin`, `/complete`               | A decision and a receipt for the caller's own action         |
 | `GET /control/overview`, `/activity`, `/comparison`        | State, records, old and new decisions side by side           |
 | `PUT /control/policies`, `POST /control/policies/simulate` | Save rules, or try them on past actions                      |
 | `POST /control/approvals/decide`                           | Decide requests                                              |
 | `POST /control/routes`                                     | Let rules decide one operation of one account                |
+
+## Forwarding
+
+A service that already has its own provider code can keep it and give the credential to Connect. It sends the same request to `/connections/:id/forward`:
+
+| Header                 | Meaning                                                        |
+| ---------------------- | -------------------------------------------------------------- |
+| `x-connect-url`        | The full provider address, without a token                     |
+| `x-connect-method`     | `GET` by default                                               |
+| `x-connect-timeout-ms` | How long to wait for the provider, at most 120000              |
+| `x-connect-key`        | Optional. When rules decide, a repeated key does not run again |
+
+The body and the content type pass through unchanged, up to 32 MB. The answer is the provider's own status, body and a few headers, with `x-connect-forwarded: 1`. Without that header the answer comes from Connect: a status below 500 means that nothing was sent, and 502 or 504 means that the result is unknown.
+
+Forwarding works for X, LinkedIn, Instagram, Threads, YouTube, Exa and Firecrawl, and only to their API addresses. Token addresses are refused. Writes to social networks need `operations.execute:publish`.
+
+To move a token that you already have, send `tokenExpiresAt` with the credentials to `POST /connections` or `/reconnect`. Connect then renews it, so stop renewing it yourself.
+
+## Rules
 
 New rules only record what they would do. `POST /control/routes` with `"enforced": true` lets them decide, for one operation at a time, and `false` returns to the previous checks.
 

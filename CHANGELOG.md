@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Server: a service can keep its own provider code and send requests through Connect, which adds the credential. Works for X, LinkedIn, Instagram, Threads, YouTube, Exa and Firecrawl. See Forwarding in `docs/server.md`.
+- Server: existing X and social tokens can be moved in with their expiry.
+- Server: `CONNECT_REFRESH_WORKER=true` renews tokens inside the server. A second process is no longer needed.
+- Server: revoking an X connection also ends the access at X.
+- Server: requests that wait longer than ten seconds for a provider are no longer cut off.
+
 ## 0.3.0
 
 - 26 services, among them Google Analytics, Search Console, Google Ads, the large social networks, GitHub, Cloudflare, Stripe and OpenAI.

@@ -35,7 +35,7 @@ bun run demo --console
 
 | Way          | Command                                                                                                            |
 | ------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Release file | `bun add --global https://github.com/HiAi-gg/hiai-connect/releases/download/v0.3.0/hiai-gg-hiai-connect-0.3.0.tgz` |
+| Release file | `bun add --global https://github.com/HiAi-gg/hiai-connect/releases/download/v0.4.0/hiai-gg-hiai-connect-0.4.0.tgz` |
 | Docker       | `docker build -t hiai-connect .`                                                                                   |
 | Source       | `git clone`, then `bun src/app/cli.ts`                                                                             |
 
