@@ -365,3 +365,105 @@ test("a plain sentence about analytics covers the real Google operations", async
     { actions: ["analytics.*", "ga4.*", "search_console.*"], access: ["read"] },
   ]);
 });
+
+test("store command requires the exact approval and actor, then reconciles a lost response", async () => {
+  const token = as("admin", ["actions.submit"], "editor");
+  const key = "store:" + "b".repeat(64),
+    content = "a".repeat(64);
+  const input = {
+    projectId: alpha,
+    action: "store.product_update",
+    accountId: "shop",
+    resource: "demo",
+    subject: key,
+    idempotencyKey: key,
+    content,
+  };
+  const begin = async () => dataOf((await call("actions/begin", input, token)).json);
+  expect((await call("actions/begin", input, token)).status).toBe(403);
+  config.allowLiveWrites = false;
+  config.storeWrites = { project: alpha, store: "shop", org: "demo", actor: "editor" };
+  for (const delta of [{ projectId: beta }, { accountId: "other" }, { resource: "other" }])
+    expect((await call("actions/begin", { ...input, ...delta }, token)).status).toBe(403);
+  expect(
+    (await call("actions/begin", input, as("admin", ["actions.submit"], "other"))).status,
+  ).toBe(403);
+  const first = await begin();
+  expect(first.status).toBe("waiting");
+  expect((await begin()).approvalId).toBe(first.approvalId);
+  expect(await pendingIds()).toHaveLength(1);
+  expect(
+    (
+      await call(
+        "control/approvals/decide",
+        { ids: await pendingIds(), verdict: "approve" },
+        as("admin", CONTROL, "editor"),
+      )
+    ).status,
+  ).toBe(403);
+  expect((await decide(await pendingIds())).status).toBe(200);
+  const result = await begin();
+  expect(result.status).toBe("permitted");
+  const id = (result.execution as { id: string }).id;
+  expect((await call("actions/begin", { ...input, content: "c".repeat(64) }, token)).status).toBe(
+    409,
+  );
+  expect(dataOf((await call("actions/check", input, token)).json).authorizedExecution).toBe(id);
+  expect(
+    dataOf((await call("actions/check", { ...input, content: "d".repeat(64) }, token)).json)
+      .authorizedExecution,
+  ).toBeNull();
+  const done = { id, state: "succeeded", receipt: { digest: content, status: "succeeded" } };
+  expect(
+    (await call("actions/complete", done, as("admin", ["actions.submit"], "other"))).status,
+  ).toBe(404);
+  expect(
+    (
+      await call(
+        "actions/complete",
+        { ...done, receipt: { ...done.receipt, digest: "bad" } },
+        token,
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await call(
+        "actions/complete",
+        { id, state: "unknown", receipt: { digest: content, status: "unknown" } },
+        token,
+      )
+    ).status,
+  ).toBe(200);
+  expect((await call("control/executions/reconcile", { id, state: "succeeded" })).status).toBe(403);
+  expect((await begin()).status).toBe("reconcile");
+  expect((await call("actions/complete", done, token)).status).toBe(200);
+  expect((await begin()).status).toBe("done");
+});
+
+test("store rejections, policy and the live switch stop the command", async () => {
+  config.storeWrites = { project: alpha, store: "shop", org: "demo", actor: "editor" };
+  const token = as("admin", ["actions.submit"], "editor");
+  const key = `store:${"f".repeat(64)}`;
+  const input = {
+    projectId: alpha,
+    action: "store.product_update",
+    accountId: "shop",
+    resource: "demo",
+    subject: key,
+    idempotencyKey: key,
+    content: "a".repeat(64),
+  };
+  const begin = async () => call("actions/begin", input, token);
+  expect(dataOf((await begin()).json).status).toBe("waiting");
+  await decide(await pendingIds(), "reject");
+  expect(dataOf((await begin()).json).status).toBe("denied");
+  await rules([{ id: "pause", effect: "deny", actions: ["store.*"] }]);
+  expect(dataOf((await begin()).json).status).toBe("denied");
+  delete config.storeWrites;
+  expect((await begin()).status).toBe(403);
+  expect(
+    (await call("actions/begin", input, as("post", ["actions.submit"], "editor"))).status,
+  ).toBe(403);
+  expect((await database.sql`select id from gate_executions`).length).toBe(0);
+});

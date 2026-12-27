@@ -39,6 +39,7 @@ export function gateRoutes(
     const actor = await actorOf(request);
     if (actor.serviceId !== ROLES.manage) throw new HttpError(403, "insufficient_scope");
     requireScope(actor.scopes, scope);
+    if (actor.serviceId !== ROLES.manage) throw new HttpError(403, "insufficient_scope");
     if (!actor.actorId) throw new HttpError(403, "actor_required");
     return actorName(actor);
   };
@@ -189,7 +190,10 @@ export function gateRoutes(
         const { state } = body;
         if (state !== "succeeded" && state !== "failed")
           throw new HttpError(400, "invalid_payload");
-        return core(engineOf(deps).reconcile(requireString(body, "id", 80), { state }, by));
+        const id = requireString(body, "id", 80);
+        if ((await engineOf(deps).execution(id))?.action.startsWith("store."))
+          throw new HttpError(403, "store_receipt_required");
+        return core(engineOf(deps).reconcile(id, { state }, by));
       }),
     )
     .get("/api/v1/control/limits", ({ request, set }) =>
@@ -248,6 +252,27 @@ export function gateRoutes(
           engineOf(deps).check(action, facts, observed ? "shadow" : "check", observed),
         );
         const { id, effect, code, explanation, ruleIds, policyVersions } = decision;
+        // An audit-only check must never allocate another execution or approval.
+        // Match the exact fingerprint and the currently evaluated rule basis.
+        if (action.action.startsWith("store.") && effect === "review") {
+          const [match] = await deps.database.sql`
+            select e.id from gate_executions e
+            join gate_decisions d on d.id=${id} and d.fingerprint=e.fingerprint
+            join gate_approvals a on a.id=e.approval_id and a.execution_id=e.id
+            where e.project=${action.project} and e.actor=${action.actor.id}
+              and e.idempotency_key=${action.idempotencyKey ?? ""}
+              and a.status='used' and a.basis=${decision.basis}
+          `;
+          return {
+            id,
+            effect,
+            code,
+            explanation,
+            ruleIds,
+            policyVersions,
+            authorizedExecution: match?.id ?? null,
+          };
+        }
         return { id, effect, code, explanation, ruleIds, policyVersions };
       }),
     )
@@ -268,11 +293,37 @@ export function gateRoutes(
         }
         const found = await engineOf(deps).execution(requireString(body, "id", 80));
         // The project grant is checked as well, so a revoked service cannot report results.
-        if (!found || found.actor.split(":")[0] !== actor.serviceId) {
+        if (
+          !found ||
+          found.actor.split(":")[0] !== actor.serviceId ||
+          (found.action.startsWith("store.") && found.actor !== actorName(actor))
+        ) {
           throw new HttpError(404, "execution_not_found");
         }
         const access = await requireActorProject(deps.database, actor, found.project);
         requireScope(access.scopes, "actions.submit");
+        if (found.action.startsWith("store.")) {
+          const receipt = body.receipt as { digest?: string; status?: string } | null;
+          const [row] = await deps.database
+            .sql`select request from gate_executions where id=${found.id}`;
+          if (
+            !receipt ||
+            !row ||
+            JSON.parse(row.request).content !== receipt.digest ||
+            !(state === "unknown"
+              ? receipt.status === "unknown"
+              : state === "failed"
+                ? receipt.status === "failed"
+                : receipt.status === "succeeded" || receipt.status === "partial")
+          )
+            throw new HttpError(400, "invalid_payload");
+          rejectUnknown(receipt, ["digest", "status"]);
+          if (found.state === "unknown" && state !== "unknown") {
+            return publicExecution(
+              await core(engineOf(deps).reconcile(found.id, { state, receipt }, actorName(actor))),
+            );
+          }
+        }
         const errorCode =
           body.errorCode === undefined ? {} : { errorCode: requireString(body, "errorCode", 80) };
         return publicExecution(
@@ -348,6 +399,39 @@ async function submitted(
     body.recipients.some((item) => String(item).includes("@"))
   ) {
     throw new HttpError(400, "invalid_payload", "Send opaque recipient ids");
+  }
+  if (action.startsWith("store.")) {
+    if (actor.serviceId !== ROLES.manage) throw new HttpError(403, "insufficient_scope");
+    if (!actor.actorId) throw new HttpError(403, "actor_required");
+    rejectUnknown(body, [
+      "projectId",
+      "action",
+      "accountId",
+      "resource",
+      "subject",
+      "content",
+      "idempotencyKey",
+    ]);
+    if (
+      !/^[a-f0-9]{64}$/.test(requireString(body, "content", 64)) ||
+      !/^[a-z0-9][a-z0-9-]{0,80}$/.test(requireString(body, "accountId", 81)) ||
+      !/^store:[a-f0-9]{64}$/.test(requireString(body, "idempotencyKey", 70)) ||
+      body.subject !== body.idempotencyKey ||
+      !requireString(body, "resource", 120)
+    )
+      throw new HttpError(400, "invalid_payload");
+    const pilot = deps.config.storeWrites;
+    if (
+      access !== "read" &&
+      !(
+        pilot &&
+        pilot.project === project &&
+        pilot.store === body.accountId &&
+        pilot.org === body.resource &&
+        pilot.actor === actor.actorId
+      )
+    )
+      throw new HttpError(403, "live_writes_disabled");
   }
   const block = BLOCKED_ACTIONS[action];
   return {
