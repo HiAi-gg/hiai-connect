@@ -48,6 +48,16 @@ if (process.argv.includes("--require-terms") || process.env.REQUIRE_PRIVATE_TERM
   }
 }
 
+const NOTICE = "console/node_modules/@hiai-gg/hiai-ui/NOTICE";
+const notices = new Set(
+  existsSync(NOTICE)
+    ? readFileSync(NOTICE)
+        .toString("latin1")
+        .split("\n")
+        .map((line) => line.trim())
+    : [],
+);
+
 const found: string[] = [];
 if (!folder) {
   // Deleted lines, commit messages and author names are published as well.
@@ -75,7 +85,14 @@ for (const file of files) {
   if (!folder && !ALLOWED.test(file)) found.push(`${file}: not on the list of project files`);
   if (FORBIDDEN_FILE.test(file)) found.push(`${file}: this kind of file is never published`);
   const text = readFileSync(file).toString("latin1");
-  const lower = text.toLowerCase();
+  // The console repeats the published notices of its packages. Only their exact lines are exempt.
+  const own = file.endsWith("dist/console/licenses.txt")
+    ? text
+        .split("\n")
+        .filter((line) => !notices.has(line.trim()))
+        .join("\n")
+    : text;
+  const lower = own.toLowerCase();
   for (const [index, term] of terms.entries()) {
     if (lower.includes(term)) found.push(`${file}: private term number ${index + 1}`);
   }
