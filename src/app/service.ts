@@ -5,7 +5,8 @@ import type { Adapter } from "../adapters/types.js";
 import { AdapterError } from "../adapters/types.js";
 import { canonicalJson, sha256 } from "../core/canonical.js";
 import { type BeginResult, Engine, type EngineOptions } from "../core/engine.js";
-import type { ActionRequest, Facts, Policy } from "../core/types.js";
+import { evaluate } from "../core/evaluate.js";
+import type { ActionRequest, Effect, Facts, Policy, Rule } from "../core/types.js";
 import { ConnectError, isoTime } from "../core/validate.js";
 import { GATE_SCHEMA } from "../db/schema.js";
 import type { Db } from "../db/sql.js";
@@ -53,6 +54,15 @@ export type Connection = {
   checkCode: string | null;
   /** What to do when the connection does not work. */
   fix: string | null;
+};
+
+/** What a set of rules does with one operation that a connection already includes. */
+export type ForecastRow = {
+  connection: string;
+  operation: string;
+  access: Facts["access"];
+  effect: Effect;
+  explanation: string;
 };
 
 export type RunInput = {
@@ -149,6 +159,52 @@ export class Service {
         [id, this.now().toISOString()],
       ),
     );
+  }
+
+  async projects(principal: Principal): Promise<string[]> {
+    const rows = await this.db.tx((tx) =>
+      tx.query<{ id: string }>("SELECT id FROM app_projects ORDER BY id"),
+    );
+    const scope = this.scope(principal);
+    return rows.map((row) => row.id).filter((id) => !scope || scope.includes(id));
+  }
+
+  /** Shows what the given rules would do with a plain agent call. It saves and runs nothing. */
+  async forecast(principal: Principal, project: string, rules: Rule[]): Promise<ForecastRow[]> {
+    const policies: Policy[] = [{ project, version: 0, rules }];
+    if (project !== "*") policies.push(await this.engine.policy("*"));
+    const pauses = await this.engine.pauses();
+    const rows: ForecastRow[] = [];
+    for (const connection of await this.connections(principal)) {
+      if (connection.status === "revoked") continue;
+      if (project !== "*" && connection.project !== project) continue;
+      for (const item of this.operations(connection.adapter)) {
+        if (!connection.operations.includes(item.name)) continue;
+        const resource = connection.resources[0];
+        const { effect, explanation } = evaluate({
+          request: {
+            project: connection.project,
+            environment: "default",
+            actor: { id: "any-agent", kind: "agent" },
+            action: item.name,
+            connectionId: connection.id,
+            ...(resource ? { resource } : {}),
+          },
+          facts: { access: item.access, authority: { ok: true } },
+          policies,
+          pauses,
+          now: this.now(),
+        });
+        rows.push({
+          connection: connection.label,
+          operation: item.name,
+          access: item.access,
+          effect,
+          explanation,
+        });
+      }
+    }
+    return rows;
   }
 
   /** Returns the token once. Only its hash is stored. */
@@ -362,16 +418,14 @@ export class Service {
 
   async exportData() {
     const owner: Principal = { name: "export", role: "owner", projects: [] };
-    const projects = await this.db.tx((tx) =>
-      tx.query<{ id: string }>("SELECT id FROM app_projects ORDER BY id"),
-    );
+    const projects = await this.projects(owner);
     const policies: Policy[] = [];
-    for (const id of ["*", ...projects.map((row) => row.id)]) {
+    for (const id of ["*", ...projects]) {
       policies.push(await this.engine.policy(id));
     }
     return {
       format: "hiai-connect-export/1",
-      projects: projects.map((row) => row.id),
+      projects,
       connections: await this.connections(owner),
       policies,
       approvals: await this.engine.approvals({ limit: 1000 }),

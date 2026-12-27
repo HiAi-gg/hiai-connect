@@ -1,0 +1,6 @@
+@import "tailwindcss";
+@import "@hiai-gg/hiai-ui/styles/tokens.css";
+@import "@hiai-gg/hiai-ui/styles/all-styles.css";
+@import "@hiai-gg/hiai-ui/styles/palettes/core.css";
+@source "../node_modules/@hiai-gg/hiai-ui/dist/components";
+@source "../node_modules/@hiai-gg/hiai-ui/dist/theme";

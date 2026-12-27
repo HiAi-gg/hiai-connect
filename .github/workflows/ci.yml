@@ -31,3 +31,8 @@ jobs:
         env:
           TEST_POSTGRES_URL: postgres://postgres:synthetic@127.0.0.1:5432/postgres
       - run: bun run demo
+      - run: bun run console:build
+      - run: bun run console:check
+      - run: docker build --tag hiai-connect:ci .
+      - name: The image runs without a network
+        run: docker run --rm --network none hiai-connect:ci demo

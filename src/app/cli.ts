@@ -7,14 +7,15 @@ import { describeRule, draftRules } from "../core/draft.js";
 import { simulate } from "../core/simulate.js";
 import { ConnectError, validateRules } from "../core/validate.js";
 import { openSqlite } from "../db/sqlite.js";
-import { runDemo } from "./demo.js";
+import { consoleAssets } from "./console.js";
+import { openDemo, runDemo } from "./demo.js";
 import { createHandler, history } from "./http.js";
 import { serveMcp } from "./mcp.js";
 import { type Principal, Service } from "./service.js";
 
 const HELP = `hiai-connect <command>
 
-  demo                                     Run the offline demo
+  demo [--console]                         Run the offline demo, then open it in the console
   init                                     Create the data folder and its encryption key
   project add <id>
   token add <name> --role agent|owner [--project <id>]...
@@ -32,7 +33,7 @@ const HELP = `hiai-connect <command>
   resume <project> <action>
   reconcile <receipt> succeeded|failed     Record what the provider shows
   export                                   Print all records without credentials
-  serve [--port 4310] [--host 127.0.0.1]
+  serve [--port 4310] [--host 127.0.0.1]   API and console
   mcp                                      Serve MCP on standard input and output
 
 Credentials are read from HIAI_CONNECT_CREDENTIAL, never from arguments.
@@ -55,6 +56,7 @@ const { values, positionals } = parseArgs({
     reason: { type: "string" },
     port: { type: "string" },
     host: { type: "string" },
+    console: { type: "boolean" },
   },
 });
 
@@ -90,10 +92,31 @@ function readKey(): Buffer {
   return Buffer.from(readFileSync(path, "utf8").trim(), "base64");
 }
 
+const NO_CONSOLE = "The console is not built. Run: bun run console:build";
+
+function listen(service: Service) {
+  const assets = consoleAssets();
+  const server = Bun.serve({
+    port: Number(values.port ?? 4310),
+    hostname: values.host ?? "127.0.0.1",
+    fetch: createHandler(service, assets ? { assets } : {}),
+  });
+  return { url: server.url.href, console: assets !== undefined };
+}
+
+/** Everything stays in memory. The token works only until this command stops. */
+async function demoConsole(): Promise<void> {
+  if (!consoleAssets()) throw new ConnectError("console_missing", NO_CONSOLE);
+  const service = await openDemo();
+  const token = await service.createToken("demo-owner", "owner", []);
+  const { url } = listen(service);
+  console.log(`\nOpen the demo console. Press Ctrl+C to stop.\n${url}#token=${token}`);
+}
+
 async function main(): Promise<void> {
   const [command, sub, ...rest] = positionals;
   if (values.help || !command) return console.log(HELP);
-  if (command === "demo") return runDemo();
+  if (command === "demo") return values.console ? demoConsole() : runDemo();
   if (command === "init") return initialize();
   if (command === "policy" && sub === "draft") return show(draftRules(need(rest[0], "sentence")));
   if (command === "policy" && sub === "simulate") {
@@ -105,12 +128,9 @@ async function main(): Promise<void> {
   const key = readKey();
   const service = await Service.open(openSqlite(join(home, "connect.sqlite")), { key });
   if (command === "serve") {
-    const server = Bun.serve({
-      port: Number(values.port ?? 4310),
-      hostname: values.host ?? "127.0.0.1",
-      fetch: createHandler(service),
-    });
-    console.log(`Listening on ${server.url}`);
+    const { url, console: open } = listen(service);
+    console.log(`API: ${url}`);
+    console.log(open ? `Console: ${url}` : NO_CONSOLE);
     return;
   }
   try {

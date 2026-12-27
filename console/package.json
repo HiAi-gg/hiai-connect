@@ -1,0 +1,24 @@
+{
+  "name": "hiai-connect-console",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --fail-on-warnings"
+  },
+  "dependencies": {
+    "@hiai-gg/hiai-sdk": "https://github.com/HiAi-gg/hiai-sdk/releases/download/v1.8.1/hiai-gg-hiai-sdk-1.8.1.tgz",
+    "@hiai-gg/hiai-ui": "1.10.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6"
+  }
+}

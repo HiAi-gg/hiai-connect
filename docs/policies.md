@@ -35,4 +35,4 @@ hiai-connect policy draft "Allow analytics, review publications as a series, blo
 hiai-connect policy simulate rules.json history.json
 ```
 
-`draft` prints exact rules. `simulate` replays past actions and shows what would change. Neither saves anything. See [`examples`](../examples) for complete files.
+`draft` prints exact rules. If one word in a part of the sentence is unknown, that part is listed under `unclear` and makes no rule. `simulate` replays past actions and shows what would change. Neither saves anything. See [`examples`](../examples) for complete files.

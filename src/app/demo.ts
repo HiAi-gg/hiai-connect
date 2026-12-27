@@ -9,6 +9,12 @@ type Print = (line: string) => void;
 
 /** The whole story on made-up data, in memory, without a network. */
 export async function runDemo(print: Print = console.log): Promise<void> {
+  const service = await openDemo(print);
+  await service.close();
+}
+
+/** Runs the same story and returns the service, so that the console can show the result. */
+export async function openDemo(print: Print = console.log): Promise<Service> {
   const service = await Service.open(openSqlite(":memory:"), { key: randomBytes(32) });
   try {
     print("HiAi-Connect local demo. All data is made up and nothing leaves this computer.\n");
@@ -112,7 +118,9 @@ export async function runDemo(print: Print = console.log): Promise<void> {
     const wrong = await run("analytics.report", { site: "site:other" });
     print(`   Read another site: ${wrong.status === "denied" ? wrong.explanation : wrong.status}`);
     print("\nEvery decision was recorded. Next: docs/quick-start.md");
-  } finally {
+    return service;
+  } catch (error) {
     await service.close();
+    throw error;
   }
 }

@@ -70,6 +70,35 @@ export function history(value: unknown): HistoryEvent[] {
 }
 
 const ROUTES: Route[] = [
+  { method: "GET", path: /^\/v1\/me$/, run: async ({ who }) => who },
+  {
+    method: "GET",
+    path: /^\/v1\/projects$/,
+    run: async ({ service, who }) => ({ projects: await service.projects(who) }),
+  },
+  {
+    method: "POST",
+    path: /^\/v1\/projects$/,
+    owner: true,
+    async run({ service, who, body }) {
+      await service.createProject(text(body, "id"));
+      return { projects: await service.projects(who) };
+    },
+  },
+  {
+    method: "GET",
+    path: /^\/v1\/adapters$/,
+    owner: true,
+    run: async ({ service }) => ({
+      adapters: [...service.adapters.values()].map((item) => ({
+        id: item.id,
+        title: item.title,
+        offline: item.offline,
+        needsCredential: item.needsCredential,
+        operations: service.operations(item.id),
+      })),
+    }),
+  },
   {
     method: "GET",
     path: /^\/v1\/connections$/,
@@ -230,6 +259,18 @@ const ROUTES: Route[] = [
   },
   {
     method: "POST",
+    path: /^\/v1\/policies\/([^/]+)\/forecast$/,
+    owner: true,
+    run: async ({ service, who, id, body }) => {
+      const rules = validateRules(body.rules);
+      return {
+        preview: rules.map(describeRule),
+        operations: await service.forecast(who, id, rules),
+      };
+    },
+  },
+  {
+    method: "POST",
     path: /^\/v1\/policies\/simulate$/,
     owner: true,
     run: async ({ body }) =>
@@ -237,6 +278,12 @@ const ROUTES: Route[] = [
         [{ project: "*", version: 0, rules: validateRules(body.rules) }],
         history(body.history),
       ),
+  },
+  {
+    method: "GET",
+    path: /^\/v1\/pauses$/,
+    owner: true,
+    run: async ({ service }) => ({ pauses: await service.engine.pauses() }),
   },
   {
     method: "POST",
@@ -267,12 +314,21 @@ function scoped(service: Service, who: Principal) {
   return projects ? { projects } : {};
 }
 
+export type HandlerOptions = {
+  /** Serves files that need no token, for example the console. Returns null for other paths. */
+  assets?: (path: string) => Promise<Response | null>;
+};
+
 /** A plain fetch handler. Serve it with Bun, or mount it in an existing server. */
-export function createHandler(service: Service) {
+export function createHandler(service: Service, options: HandlerOptions = {}) {
   return async (request: Request): Promise<Response> => {
     try {
       const url = new URL(request.url);
       if (url.pathname === "/health") return Response.json({ status: "ok" });
+      if (request.method === "GET" && !url.pathname.startsWith("/v1/")) {
+        const asset = await options.assets?.(url.pathname);
+        if (asset) return asset;
+      }
       const token = /^Bearer (hct_[A-Za-z0-9_-]{43})$/.exec(
         request.headers.get("authorization") ?? "",
       );
