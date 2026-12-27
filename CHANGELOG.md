@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Server: the Pinterest sign-in asks for everything that publishing a pin needs.
+
 ## 0.4.2
 
 - Server: an account that was moved in counts as working after its first accepted request. Before, the overview asked for attention although nothing was wrong.
