@@ -1,0 +1,1 @@
+[{ "id": "allow-reading", "effect": "allow", "actions": ["github.*"], "access": ["read"] }]

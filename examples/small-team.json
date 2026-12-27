@@ -1,0 +1,20 @@
+[
+  { "id": "allow-preparation", "effect": "allow", "actions": ["*"], "access": ["read", "draft"] },
+  {
+    "id": "review-posts",
+    "effect": "review",
+    "actions": ["publish.*"],
+    "access": ["write"],
+    "batch": { "maxItems": 5 },
+    "limits": [{ "unit": "actions", "max": 10, "per": "day" }]
+  },
+  {
+    "id": "review-email",
+    "effect": "review",
+    "actions": ["email.*"],
+    "access": ["write"],
+    "when": { "maxRecipients": 500 }
+  },
+  { "id": "block-ads", "effect": "deny", "actions": ["ads.launch", "ads.budget.*"] },
+  { "id": "block-private-data", "effect": "deny", "actions": ["data.export"] }
+]
