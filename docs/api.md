@@ -12,6 +12,8 @@ Send `Authorization: Bearer <token>`. Agent tokens see only their projects. Rout
 | `GET /v1/connections`                  |       | Connections without credentials                   |
 | `GET /v1/connections/:id/operations`   |       | Operations with input schemas                     |
 | `POST /v1/connections`                 | yes   | Add a connection                                  |
+| `POST /v1/sign-in`                     | yes   | Start a sign-in. Returns the provider address     |
+| `GET /oauth/callback`                  |       | Where the provider sends the owner back           |
 | `POST /v1/connections/:id/check`       | yes   | Prove that the credential reaches each resource   |
 | `POST /v1/connections/:id/rotate`      | yes   | Replace the credential                            |
 | `POST /v1/connections/:id/revoke`      | yes   | Delete the credential and stop the connection     |
