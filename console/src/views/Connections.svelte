@@ -198,7 +198,7 @@ $effect(() => void act(async () => {}));
   </form>
 {/if}
 
-{#if loaded && connections.length === 0 && !adding}
+{#if loaded && projects.length === 0 && !adding}
   <EmptyState title="No connections yet" description="Add an account and name the exact resources that agents may use." actionLabel="Add connection" onAction={() => (adding = true)} />
 {/if}
 
