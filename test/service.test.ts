@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { type Fetch, githubAdapter } from "../src/adapters/github.js";
 import { sandboxAdapter } from "../src/adapters/sandbox.js";
+import { consoleAssets } from "../src/app/console.js";
 import { runDemo } from "../src/app/demo.js";
 import { createHandler } from "../src/app/http.js";
 import { open, seal } from "../src/app/secrets.js";
@@ -286,3 +287,68 @@ test("cli and mcp work together in a new folder", async () => {
     rmSync(home, { recursive: true, force: true });
   }
 }, 30_000);
+
+describe("console", () => {
+  const get = async (path: string, token?: string, body?: unknown, assets?: string) => {
+    const files = assets ? consoleAssets(assets) : undefined;
+    const response = await createHandler(
+      service,
+      files ? { assets: files } : {},
+    )(
+      new Request(`http://localhost${path}`, {
+        method: body ? "POST" : "GET",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+    );
+    return { status: response.status, headers: response.headers, text: await response.text() };
+  };
+
+  test("an agent sees its own projects and none of the owner screens", async () => {
+    const agent = await service.createToken("a", "agent", ["alpha"]);
+    expect(JSON.parse((await get("/v1/projects", agent)).text)).toEqual({ projects: ["alpha"] });
+    expect(JSON.parse((await get("/v1/me", agent)).text).role).toBe("agent");
+    for (const path of ["/v1/adapters", "/v1/pauses"]) {
+      expect((await get(path, agent)).status).toBe(403);
+    }
+    for (const path of ["/v1/projects", "/v1/policies/alpha/forecast"]) {
+      expect((await get(path, agent, { id: "new", rules: [] })).status).toBe(403);
+    }
+  });
+
+  test("a forecast shows every operation and saves nothing", async () => {
+    const boss = await service.createToken("b", "owner", []);
+    await sandbox();
+    const rules = [
+      { id: "read", effect: "allow", actions: ["*"], access: ["read"] },
+      { id: "no-posts", effect: "deny", actions: ["publish.post"] },
+    ];
+    const before = await service.engine.policy("alpha");
+    const { status, text } = await get("/v1/policies/alpha/forecast", boss, { rules });
+    expect(status).toBe(200);
+    const effects = JSON.parse(text).operations.map((item: Record<string, string>) => [
+      item.operation,
+      item.effect,
+    ]);
+    expect(effects).toEqual([
+      ["analytics.report", "allow"],
+      ["publish.draft", "review"],
+      ["publish.post", "deny"],
+    ]);
+    expect(await service.engine.policy("alpha")).toEqual(before);
+    expect(await service.engine.decisions()).toEqual([]);
+  });
+
+  test("only listed files are served, and the API still needs a token", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "console-"));
+    writeFileSync(join(folder, "index.html"), "<p>console</p>");
+    const page = await get("/", undefined, undefined, folder);
+    expect(page.text).toBe("<p>console</p>");
+    expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    for (const path of ["/key", "/%2e%2e/key", "/..%2fkey", "/v1/connections"]) {
+      expect((await get(path, undefined, undefined, folder)).status).toBe(401);
+    }
+    expect(consoleAssets(join(folder, "missing"))).toBeUndefined();
+    rmSync(folder, { recursive: true });
+  });
+});

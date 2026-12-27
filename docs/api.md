@@ -5,6 +5,10 @@ Send `Authorization: Bearer <token>`. Agent tokens see only their projects. Rout
 | Method and path                        | Owner | Purpose                                           |
 | -------------------------------------- | ----- | ------------------------------------------------- |
 | `GET /health`                          |       | Liveness, no token                                |
+| `GET /v1/me`                           |       | Name, role and projects of the token              |
+| `GET /v1/projects`                     |       | Projects this token can use                       |
+| `POST /v1/projects`                    | yes   | Create a project: `{"id":"..."}`                  |
+| `GET /v1/adapters`                     | yes   | Available services and their operations           |
 | `GET /v1/connections`                  |       | Connections without credentials                   |
 | `GET /v1/connections/:id/operations`   |       | Operations with input schemas                     |
 | `POST /v1/connections`                 | yes   | Add a connection                                  |
@@ -21,12 +25,14 @@ Send `Authorization: Bearer <token>`. Agent tokens see only their projects. Rout
 | `GET /v1/decisions`, `GET /v1/limits`  |       | Records and used limits                           |
 | `GET`, `PUT /v1/policies/:project`     | yes   | Read, or save with `expectedVersion`              |
 | `POST /v1/policies/draft`, `/simulate` | yes   | Preview. Nothing is saved                         |
+| `POST /v1/policies/:project/forecast`  | yes   | What given rules do with each operation           |
+| `GET /v1/pauses`                       | yes   | Stopped actions                                   |
 | `POST /v1/pauses`, `/v1/pauses/resume` | yes   | Stop or continue matching actions                 |
 
 ## TypeScript
 
 ```ts
-import { connectClient } from "@hiai-gg/connect/client";
+import { connectClient } from "@hiai-gg/hiai-connect/client";
 
 const connect = connectClient({ url: "http://127.0.0.1:4310", token });
 const { connections } = await connect.connections();

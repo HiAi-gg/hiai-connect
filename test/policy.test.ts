@@ -101,6 +101,42 @@ describe("plain-language rules", () => {
     expect(draftRules("Allow teleportation").unclear).toEqual(["Allow teleportation"]);
     expect(draftRules("Allow posts except 7 of them").rules).toEqual([]);
   });
+  test("one unknown word is enough to hold a clause back", () => {
+    for (const text of [
+      "Allow posts except on weekends",
+      "Allow only analytics from Berlin",
+      "Allow posts unless they are long",
+      "Allow emails without approval",
+      "Run nothing but good ads",
+      "Разрешать публикации кроме выходных",
+      "Разрешать только короткие публикации",
+    ]) {
+      expect(draftRules(text)).toMatchObject({ rules: [], unclear: [text] });
+    }
+    const mixed = draftRules("Allow analytics and dance");
+    expect(mixed.rules.map((item) => item.id)).toEqual(["allow-analytics"]);
+    expect(mixed.unclear).toEqual(["dance"]);
+  });
+  test("a clause without a verb follows the nearest one, understood or not", () => {
+    const { rules } = draftRules("Allow analytics, block unicorns, posts");
+    expect(rules.map((item) => item.id)).toEqual(["allow-analytics", "deny-publishing"]);
+    expect(draftRules("Allow analytics and emails").rules.map((item) => item.id)).toEqual([
+      "allow-analytics",
+      "allow-email",
+    ]);
+  });
+  test("ordinary wording is understood in full", () => {
+    for (const text of [
+      "Allow analytics, prepare drafts, review publications as a series, block private data",
+      "Allow analytics, review publications as a series, block ad budgets",
+      "Allow my agents to read analytics, never change ad budgets, ask me before publishing",
+      "Allow up to 50 emails per day, do not launch ads, allow internal operations",
+      "Разреши аналитику, черновики готовь сам, публикации согласовывай серией, запрети менять рекламный бюджет",
+      "Разреши чтение аналитики, не разрешай рассылки, запрети запуск рекламы и передачу личных данных",
+    ]) {
+      expect(draftRules(text).unclear).toEqual([]);
+    }
+  });
   test("negations never become permissions", () => {
     for (const text of ["Do not allow posts", "Never publish posts", "Не разрешать публикации"]) {
       expect(draftRules(text).rules[0]?.effect).toBe("deny");

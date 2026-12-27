@@ -4,9 +4,9 @@ This connects one GitHub repository in read-only mode. You need Bun 1.4 or newer
 
 ## 1. Prepare
 
+Install the [release file](../README.md#install), or use a clone with `alias hiai-connect="bun $PWD/src/app/cli.ts"`.
+
 ```bash
-bun install
-alias hiai-connect="bun $PWD/src/app/cli.ts"
 hiai-connect init
 hiai-connect project add demo
 ```
@@ -28,8 +28,16 @@ The connection reaches only the repositories that you name.
 ## 3. Write rules
 
 ```bash
-hiai-connect policy apply demo examples/github-read.json
+hiai-connect policy draft "Allow reading"
 ```
+
+This prints the exact rules and saves nothing. To save rules, use the [console](console.md) or a file:
+
+```bash
+hiai-connect policy apply demo rules.json
+```
+
+[`examples/github-read.json`](../examples/github-read.json) is a ready file for this step.
 
 ## 4. Give the agent a token
 
@@ -43,4 +51,16 @@ The token is shown once. Continue with [MCP](mcp.md) or start the [API](api.md):
 hiai-connect serve
 ```
 
-It listens on `127.0.0.1:4310`. Put it behind your own TLS proxy before other machines use it.
+It listens on `127.0.0.1:4310` and also serves the [console](console.md). Put it behind your own TLS proxy before other machines use it.
+
+## With Docker
+
+```bash
+docker build -t hiai-connect .
+docker volume create connect
+docker run --rm -v connect:/data hiai-connect init
+docker run --rm -v connect:/data hiai-connect token add me --role owner
+docker run -d --name connect -v connect:/data -p 127.0.0.1:4310:4310 hiai-connect
+```
+
+Other commands run in the same container: `docker exec connect hiai-connect approvals`.

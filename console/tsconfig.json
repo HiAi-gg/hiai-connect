@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["vite/client", "bun"],
+    "paths": {
+      "@hiai-gg/hiai-ui/components/*.svelte": [
+        "./node_modules/@hiai-gg/hiai-ui/dist/components/*.svelte"
+      ]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.svelte"]
+}

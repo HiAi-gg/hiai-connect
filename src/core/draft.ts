@@ -11,30 +11,43 @@ export type DraftResult = {
 /** Action names of your own adapters for a topic, for example `{ analytics: ["ga4.*"] }`. */
 export type DraftOptions = { actions?: Record<string, string[]> };
 
-type Topic = { id: string; words: RegExp; actions: string[]; access?: Access[] };
+type Topic = {
+  id: string;
+  words: RegExp;
+  /** Words that add nothing to this topic, for example "ad" in "ad budgets". */
+  also?: RegExp;
+  actions: string[];
+  access?: Access[];
+};
+
+const ADS = /\b(ads?|campaigns?|advertising)\b|реклам|кампани/iu;
 
 const TOPICS: Topic[] = [
   {
     id: "budget",
     words: /\b(budgets?|spend(ing)?|bids?)\b|бюджет|ставк|расход/iu,
+    also: ADS,
     actions: ["ads.budget.*"],
   },
   {
     id: "ads-launch",
     words:
       /\b(launch(ing)?|start(ing)?|run(ning)?|enable|enabling)\b.*\b(ads?|campaigns?)\b|запуск\p{L}* реклам|реклам\p{L}* запуск/iu,
+    also: /\b(launch(ing)?|start(ing)?|run(ning)?|enable|enabling|ads?|campaigns?)\b|запуск|реклам/iu,
     actions: ["ads.launch"],
   },
   {
     id: "ads-drafts",
     words:
       /\b(ads?|campaigns?|advertising)\b.*\bdrafts?\b|\bdrafts?\b.*\b(ads?|campaigns?|advertising)\b|реклам\p{L}* черновик|черновик\p{L}* реклам/iu,
+    also: /\b(ads?|campaigns?|advertising|drafts?)\b|реклам|кампани|черновик/iu,
     actions: ["ads.*"],
     access: ["draft"],
   },
   {
     id: "analytics",
     words: /\b(analytics|reports?|statistics|search console)\b|аналитик|отч[её]т|статистик/iu,
+    also: /\b(read(ing)?|view(ing)?|data)\b|чтени|читать|смотреть|данн/iu,
     actions: ["analytics.*"],
     access: ["read"],
   },
@@ -54,17 +67,20 @@ const TOPICS: Topic[] = [
   {
     id: "email",
     words: /\b(e-?mails?|newsletters?|mailings?|campaign mail)\b|рассыл|письм|писем/iu,
+    also: /\b(send(ing)?)\b|отправ/iu,
     actions: ["email.*"],
     access: ["write"],
   },
   {
     id: "private-data",
     words: /\b(private|personal|customer) data\b|(приватн|персональн|личн)\p{L}* данн/iu,
+    also: /\b(send(ing)?|shar(e|ing)|export(ing)?)\b|переда|отправ/iu,
     actions: ["data.export"],
   },
   {
     id: "internal",
     words: /\binternal\b|внутренн/iu,
+    also: /\b(operations?|actions?)\b|операци|действи/iu,
     actions: ["*"],
     access: ["internal"],
   },
@@ -96,6 +112,20 @@ const SERIES = /\b(series|batch(es)?|together|at once)\b|сери(я|ю|ей|я�
 const WITHOUT_LAUNCH = /\bwithout (launch|launching|starting|running)( them)?\b|без запуска/iu;
 const LIMIT =
   /\b(?:up to|at most|max(?:imum)?)\s+(\d{1,9})\s*(recipients|people|posts?|actions?|emails?)?\s*(?:per|a|an|each)\s+(hour|day|month)\b|(?:до|не более)\s+(\d{1,9})\s*(получател\p{L}*|пост\p{L}*|пис\p{L}*|действи\p{L}*)?\s*в\s+(час|день|месяц)/iu;
+/** Words without a meaning of their own. "Only", "except" and "unless" must never be here. */
+const FILLER =
+  /\b(the|an?|all|any|every|my|our|your|me|us|you|to|of|for|by|as|in|one|please|agents?|can|may|before|first|always|chang(e|es|ing)|making|do(ing)?)\b|(?<!\p{L})(все|всё|всех|любы[ех]|мо[ию]|наш[иу]|мне|меня|нам|на|для|с|в|и|пожалуйста|агент\p{L}*|сам|сама|сами|всегда|перед|меня\p{L}*|измен\p{L}*|одн(ой|им))(?!\p{L})/iu;
+
+/** What is left of a clause when every understood word is taken out. */
+function leftover(clause: string, understood: Array<RegExp | undefined>): string {
+  let rest = clause;
+  for (const words of understood) {
+    // Russian stems match a part of a word, so the match grows to the whole word.
+    if (words) rest = rest.replace(new RegExp(`\\p{L}*(?:${words.source})\\p{L}*`, "giu"), " ");
+  }
+  return rest.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
 const PERIOD: Record<string, "hour" | "day" | "month"> = {
   hour: "hour",
   day: "day",
@@ -114,21 +144,34 @@ export function draftRules(text: string, options: DraftOptions = {}): DraftResul
   const preview: string[] = [];
   const unclear: string[] = [];
   let last: Effect | null = null;
-  for (const raw of text.split(
-    /[,;.\n]|\band\b(?=\s+(?:allow|deny|block|forbid|ask|review|never))|\sи\s(?=\p{L}*(?:разреш|запре|согласов|собира))/iu,
-  )) {
+  for (const raw of text.split(/[,;.\n]|\band\b|(?<!\p{L})и(?!\p{L})/iu)) {
     const clause = raw.trim();
     if (!clause) continue;
     const withoutLaunch = WITHOUT_LAUNCH.test(clause);
     const body = clause.replace(WITHOUT_LAUNCH, " ").trim();
-    const verb: Effect | null = VERBS.find((item) => item.words.test(body))?.effect ?? last;
+    const own = VERBS.find((item) => item.words.test(body));
+    // Also kept for a clause that is not understood, so the next one cannot inherit an older verb.
+    if (own) last = own.effect;
+    const verb = last;
     const topic = TOPICS.find((item) => item.words.test(body));
     if (!verb || (!topic && !(withoutLaunch && body === ""))) {
       unclear.push(clause);
       continue;
     }
-    last = verb;
     if (topic) {
+      const known = [
+        LIMIT,
+        // "Do not allow" holds two verbs. Any other second verb is a contradiction.
+        ...(verb === "deny" ? VERBS.map((item) => item.words) : [own?.words]),
+        topic.words.source.includes(".*") ? undefined : topic.words,
+        topic.also,
+        SERIES,
+        FILLER,
+      ];
+      if (leftover(body, known)) {
+        unclear.push(clause);
+        continue;
+      }
       const rule: Rule = {
         id: `${verb}-${topic.id}`,
         effect: verb,
@@ -146,9 +189,6 @@ export function draftRules(text: string, options: DraftOptions = {}): DraftResul
             per: PERIOD[(limit[3] ?? limit[6] ?? "day").toLowerCase()] ?? "day",
           },
         ];
-      } else if (/\d/u.test(body)) {
-        unclear.push(clause);
-        continue;
       }
       if (SERIES.test(body)) rule.note = "One request covers the series";
       add(rule);
