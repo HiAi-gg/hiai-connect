@@ -13,7 +13,7 @@ From a clone: `bun run server`. The schema is created on the first start. `/heal
 
 | Variable                                                    | Meaning                                                                     |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `DATABASE_URL`                                              | Its own PostgreSQL database and user. The `postgres` user is refused          |
+| `DATABASE_URL`                                              | Its own PostgreSQL database and user. The `postgres` user is refused        |
 | `CONNECT_KEK_RING`                                          | Encryption keys: `{"1":"<32 bytes in base64>"}`                             |
 | `CONNECT_KEK_VERSION`                                       | The key for new credentials. Keep old keys in the ring                      |
 | `CONNECT_SERVICE_TRUST`                                     | Callers, see below                                                          |
