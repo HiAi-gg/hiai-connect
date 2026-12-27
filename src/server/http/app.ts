@@ -25,6 +25,7 @@ import { HttpError } from "../errors.js";
 import { runGated } from "../gate/gate.js";
 import { gateRoutes } from "../gate/routes.js";
 import { finishOAuth, importPendingOAuthState, startOAuth } from "../oauth/flow.js";
+import { forwardRequest } from "../operations/forward.js";
 import { isKnownScope, isServiceId, ROLES } from "../providers/catalog.js";
 import { executableOperations, pendingOperations } from "../providers/registry.js";
 import { evaluateReadiness } from "../readiness.js";
@@ -181,6 +182,15 @@ export function createApp(deps: AppDeps) {
         return revokeConnection(deps, await actorOf(deps, request), id, ids.correlationId);
       }),
     )
+    .post("/api/v1/connections/:id/forward", async ({ request, set }) => {
+      const ids = requestIds(request);
+      try {
+        const id = pathId(request, /^\/api\/v1\/connections\/([^/]+)\/forward$/);
+        return await forwardRequest(deps, await actorOf(deps, request), id, request, ids);
+      } catch (error) {
+        return fail(deps, set, error, ids);
+      }
+    })
     .post("/api/v1/connections/:id/refresh", ({ request, set }) =>
       adapt(deps, set, request, async () => {
         const actor = await actorOf(deps, request);

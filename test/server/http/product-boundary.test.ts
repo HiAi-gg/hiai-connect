@@ -323,7 +323,7 @@ describe("social product owner HTTP boundary", () => {
     });
     expect(afterConnection.status).toBe(409);
     expect(codeOf(afterConnection.json)).toBe("connection_revoked");
-    expect(calls).toHaveLength(0);
+    expect(calls).toEqual(["POST https://api.x.com/2/oauth2/revoke"]);
     assertSecretFree(afterConnection.text, [X_SECRET]);
   });
 });

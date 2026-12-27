@@ -1,5 +1,6 @@
 import { openPostgres } from "../../db/postgres.js";
 import {
+  type Access,
   type ActionRequest,
   type BeginResult,
   ConnectError,
@@ -103,10 +104,11 @@ export async function runGated(
   actor: VerifiedActor,
   input: OperationInput,
   ids: RequestIds,
+  custom?: { access: Access; run: (deps: AppDeps) => Promise<unknown> },
 ): Promise<unknown> {
   const engine = engineOf(deps);
   const request = requestOf(actor, input);
-  const access = operationAccess(input.operation);
+  const access = custom?.access ?? operationAccess(input.operation);
   const allowed: Facts = { access, authority: { ok: true } };
   const enforced = await isEnforced(deps, input.projectId, input.connectionId, input.operation);
   const audit = (action: string, classification: string) =>
@@ -149,7 +151,7 @@ export async function runGated(
   let observed = "executed";
   let authority: Facts["authority"] = { ok: true };
   try {
-    const result = await executeOperation(watched, actor, input);
+    const result = await (custom ? custom.run(watched) : executeOperation(watched, actor, input));
     if (executionId) {
       await engine.complete(executionId, { state: "succeeded", receipt: receiptOf(result) });
     }
