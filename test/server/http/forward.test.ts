@@ -39,7 +39,7 @@ beforeEach(async () => {
   sent = [];
   provider = () => Response.json({ data: { id: "7" } }, { status: 201 });
   const config = testConfig({ allowLiveWrites: true });
-  for (const entry of config.trust) entry.scopes = [...entry.scopes, ...SCOPES];
+  for (const entry of config.trust) entry.scopes = [...entry.scopes, ...SCOPES, "control.read"];
   deps = makeDeps(database, {
     config,
     fetchImpl: async (url, init) => {
@@ -142,6 +142,26 @@ test("passes multipart bytes and provider errors through", async () => {
   expect(
     Buffer.from(sent[0]?.init.body as Uint8Array).includes(Buffer.from([0, 255, 128, 7])),
   ).toBe(true);
+});
+
+test("the overview calls a moved account working after its first accepted request", async () => {
+  const id = await connect("threads", { sourceService: "post", tokenExpiresAt: later(60 * 24) });
+  const token = serviceToken("admin", { scopes: ["control.read"], actor: "owner-1" });
+  const state = async () => {
+    const answer = await send(app, "/api/v1/control/overview", { token, method: "GET" });
+    return (dataOf(answer.json) as { connections: Array<Record<string, unknown>> }).connections[0];
+  };
+  const url = "https://graph.threads.net/v1.0/me";
+  provider = () => new Response("no", { status: 401 });
+  await forward(id, url);
+  expect(await state()).toMatchObject({ state: "needs_attention", ownedBy: "post" });
+  provider = () => Response.json({ id: "103" });
+  await forward(id, url);
+  expect(await state()).toMatchObject({
+    state: "working",
+    problems: [],
+    revoke: "Disconnect the account in post",
+  });
 });
 
 test("reaches only the API of the connected provider", async () => {
