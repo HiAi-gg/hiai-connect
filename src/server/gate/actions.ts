@@ -17,6 +17,7 @@ export const SERVICE_ACTIONS: Record<string, Access> = {
   "store.products_publish": "write",
   "store.item_unpublish": "write",
   "email.campaign": "write",
+  "email.send": "write",
   "email.test": "internal",
   "crm.contact.update": "internal",
   "publish.draft": "draft",
