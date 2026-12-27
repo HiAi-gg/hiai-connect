@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Server: requests to Pinterest can be forwarded too.
+- Fix: a Pinterest token is renewed with the sign-in method that Pinterest requires.
+
 ## 0.4.0
 
 - Server: a service can keep its own provider code and send requests through Connect, which adds the credential. Works for X, LinkedIn, Instagram, Threads, YouTube, Exa and Firecrawl. See Forwarding in `docs/server.md`.
