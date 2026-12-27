@@ -22,6 +22,9 @@ export type AdapterInfo = {
   title: string;
   offline: boolean;
   needsCredential: boolean;
+  /** `null` means that the key covers the whole account. */
+  resource?: { name: string; hint: string } | null;
+  signIn?: { developerToken: boolean; findsAccount: boolean };
   operations: Array<{ name: string; access: Access; description: string }>;
 };
 export type DecisionRow = {
@@ -76,6 +79,7 @@ export function openApi(token: string) {
     connections: () => call<{ connections: Connection[] }>("GET", "/v1/connections"),
     addConnection: (input: Record<string, unknown>) =>
       call<Connection>("POST", "/v1/connections", input),
+    signIn: (input: Record<string, unknown>) => call<{ url: string }>("POST", "/v1/sign-in", input),
     check: (item: string) => call<Connection>("POST", `/v1/connections/${id(item)}/check`, {}),
     revoke: (item: string) => call<Connection>("POST", `/v1/connections/${id(item)}/revoke`, {}),
     approvals: () => call<{ approvals: Approval[] }>("GET", "/v1/approvals"),

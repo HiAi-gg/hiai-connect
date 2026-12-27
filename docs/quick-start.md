@@ -4,7 +4,7 @@ This connects one GitHub repository in read-only mode. You need Bun 1.4 or newer
 
 ## 1. Prepare
 
-Install the [release file](../README.md#install), or use a clone with `alias hiai-connect="bun $PWD/src/app/cli.ts"`.
+Install the [release file](../README.md#install), or use a clone after `bun install`, with `alias hiai-connect="bun $PWD/src/app/cli.ts"`.
 
 ```bash
 hiai-connect init

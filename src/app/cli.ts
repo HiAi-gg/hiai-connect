@@ -20,8 +20,9 @@ const HELP = `hiai-connect <command>
   project add <id>
   token add <name> --role agent|owner [--project <id>]...
   token revoke <name>
-  connection add --project <id> --adapter sandbox|github --label <text>
-                 --resource <name>... [--operation <name>]... [--expires <time>]
+  connection add --project <id> --adapter <service> --label <text>
+                 [--resource <name>]... [--operation <name>]... [--expires <time>]
+  adapters                                 List services and how to name their resources
   connection list | check <id> | rotate <id> | revoke <id>
   policy show <project>
   policy draft "<sentence>"                Show exact rules. Saves nothing.
@@ -38,6 +39,8 @@ const HELP = `hiai-connect <command>
 
 Credentials are read from HIAI_CONNECT_CREDENTIAL, never from arguments.
 MCP reads its agent token from HIAI_CONNECT_TOKEN.
+Services that need a sign-in, for example Google or X, are connected in the console.
+Set HIAI_CONNECT_URL to the public address when a proxy stands in front of the server.
 Data lives in HIAI_CONNECT_HOME, by default ./.hiai-connect
 `;
 
@@ -99,7 +102,12 @@ function listen(service: Service) {
   const server = Bun.serve({
     port: Number(values.port ?? 4310),
     hostname: values.host ?? "127.0.0.1",
-    fetch: createHandler(service, assets ? { assets } : {}),
+    // Uploads can take minutes, and the default would close the connection after ten seconds.
+    idleTimeout: 255,
+    fetch: createHandler(service, {
+      ...(assets ? { assets } : {}),
+      ...(process.env.HIAI_CONNECT_URL ? { publicUrl: process.env.HIAI_CONNECT_URL } : {}),
+    }),
   });
   return { url: server.url.href, console: assets !== undefined };
 }
@@ -194,6 +202,20 @@ async function main(): Promise<void> {
         return show(await service.exportData());
     }
     switch (command) {
+      case "adapters":
+        return show(
+          [...service.adapters.values()].map((item) => ({
+            adapter: item.id,
+            title: item.title,
+            resource: item.resource?.hint ?? null,
+            connect: item.signIn
+              ? "sign in with the console"
+              : item.needsCredential
+                ? "key"
+                : "none",
+            operations: Object.keys(item.operations),
+          })),
+        );
       case "approvals":
         return show(
           await engine.approvals(values.status ? { status: values.status as "pending" } : {}),

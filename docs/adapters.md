@@ -1,6 +1,6 @@
 # Writing an adapter
 
-An adapter implements `Adapter` from `src/adapters/types.ts`. `src/adapters/github.ts` is a complete example.
+An adapter implements `Adapter` from `src/adapters/types.ts`. `src/adapters/sandbox.ts` is a complete example. For a service with an API key it is enough to add a table entry in `src/server/operations/rest.ts`: the local version and the server then both have it.
 
 - `operations` lists each operation with a fixed `access`: `read`, `draft`, `internal` or `write`. The agent cannot change it.
 - `describe` checks the input and returns the resource, destination, files, recipients and cost. Rules use this, not the agent's own description.

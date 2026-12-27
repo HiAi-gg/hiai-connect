@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { type Fetch, githubAdapter } from "../src/adapters/github.js";
+import { providerAdapter } from "../src/adapters/providers.js";
 import { sandboxAdapter } from "../src/adapters/sandbox.js";
 import { consoleAssets } from "../src/app/console.js";
 import { runDemo } from "../src/app/demo.js";
@@ -21,6 +21,7 @@ const SECRET = "synthetic-credential-value";
 const time = clock();
 let db: Db;
 let service: Service;
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 let github: Fetch;
 let calls = 0;
 const owner: Principal = { name: "owner", role: "owner", projects: [] };
@@ -34,9 +35,11 @@ beforeEach(async () => {
     now: time.now,
     adapters: [
       sandboxAdapter(db),
-      githubAdapter((url, init) => {
-        calls += 1;
-        return github(url, init);
+      providerAdapter("github", {
+        fetchImpl: (url, init) => {
+          calls += 1;
+          return github(String(url), init);
+        },
       }),
     ],
   });
@@ -137,7 +140,7 @@ describe("connections", () => {
     };
     await add();
     expect(new URL(seen).origin).toBe("https://api.github.com");
-    const { operations } = githubAdapter();
+    const { operations } = providerAdapter("github");
     for (const repository of ["octo/..", "a/b/c", "https://x.test/a", "a/b?x=1"]) {
       expect(() => operations["github.repository.read"]?.describe({ repository })).toThrow();
     }

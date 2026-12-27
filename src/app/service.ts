@@ -1,5 +1,5 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { githubAdapter } from "../adapters/github.js";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { providerAdapters, WHOLE_ACCOUNT } from "../adapters/providers.js";
 import { SANDBOX_SCHEMA, sandboxAdapter } from "../adapters/sandbox.js";
 import type { Adapter } from "../adapters/types.js";
 import { AdapterError } from "../adapters/types.js";
@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS app_connections (
   checked_at text,
   check_code text,
   created_at text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_renewals (
+  connection_id text PRIMARY KEY,
+  until text NOT NULL
 )`;
 
 export type Principal = { name: string; role: "owner" | "agent"; projects: string[] };
@@ -113,7 +117,33 @@ const FIXES: Record<string, string> = {
   resource_not_found: "A bound resource does not exist, or the credential cannot see it.",
   provider_rate_limited: "The provider asked to slow down. Check again later.",
   provider_unreachable: "The provider did not answer. Check the network, then check again.",
+  sign_in_again: "The provider ended this access. Sign in again.",
+  not_proven: "This service has no free check. The first action will show whether the key works.",
+  media_not_ready: "The provider is still preparing the file. Nothing was published. Try again.",
+  invalid_input: "The provider code did not accept a value. Nothing was sent.",
 };
+
+/** What the owner fills in before leaving for the provider's sign-in page. */
+export type SignInInput = {
+  /** Set to sign in again for a connection that exists. */
+  connectionId?: string;
+  project?: string;
+  adapter?: string;
+  label?: string;
+  resources: string[];
+  operations?: string[];
+  clientId: string;
+  clientSecret: string;
+  developerToken?: string;
+};
+type PendingSignIn = SignInInput & {
+  adapter: string;
+  verifier: string;
+  redirectUri: string;
+  until: number;
+};
+
+const SLOW_MS = 10 * 60_000;
 
 export type ServiceOptions = EngineOptions & {
   key: Buffer;
@@ -125,6 +155,7 @@ export class Service {
   readonly engine: Engine;
   readonly adapters: Map<string, Adapter>;
   private readonly now: () => Date;
+  private readonly signIns = new Map<string, PendingSignIn>();
 
   private constructor(
     private readonly db: Db,
@@ -135,15 +166,19 @@ export class Service {
     this.now = options.now ?? (() => new Date());
     this.engine = new Engine(db, options);
     this.adapters = new Map(
-      (options.adapters ?? [sandboxAdapter(db), githubAdapter()]).map((item) => [item.id, item]),
+      (options.adapters ?? [sandboxAdapter(db), ...providerAdapters()]).map((item) => [
+        item.id,
+        item,
+      ]),
     );
   }
 
   static async open(db: Db, options: ServiceOptions): Promise<Service> {
     for (const schema of [GATE_SCHEMA, APP_SCHEMA, SANDBOX_SCHEMA]) await runSchema(db, schema);
     const service = new Service(db, options);
-    // A running action never outlives twice the provider timeout.
-    await service.engine.recover((options.timeoutMs ?? 20_000) * 2);
+    // Another process may still be running a slow action, for example a video upload.
+    const slow = [...service.adapters.values()].some((item) => item.slow);
+    await service.engine.recover((slow ? SLOW_MS : service.timeout()) * 2);
     return service;
   }
 
@@ -269,16 +304,22 @@ export class Service {
     const adapter = this.adapter(input.adapter);
     if (!input.label || input.label.length > 100) throw new ConnectError("invalid_input", "label");
     const operations = input.operations ?? Object.keys(adapter.operations);
+    const resources =
+      adapter.resource === null && input.resources.length === 0 ? [WHOLE_ACCOUNT] : input.resources;
     for (const operation of operations) {
       if (!Object.hasOwn(adapter.operations, operation))
         throw new ConnectError("unknown_operation");
     }
     if (
-      input.resources.length === 0 ||
-      input.resources.length > 100 ||
-      input.resources.some((item) => !/^[A-Za-z0-9._:@/+-]{1,200}$/.test(item))
+      resources.length === 0 ||
+      resources.length > 100 ||
+      resources.some((item) => !/^[A-Za-z0-9._:@/+-]{1,200}$/.test(item))
     ) {
       throw new ConnectError("invalid_input", "Name the exact resources this connection may use");
+    }
+    const pattern = adapter.resource?.pattern;
+    if (pattern && resources.some((item) => !pattern.test(item))) {
+      throw new ConnectError("invalid_input", adapter.resource?.hint);
     }
     if (adapter.needsCredential && !input.credential) throw new ConnectError("credential_missing");
     const expiresAt = input.expiresAt ? isoTime(input.expiresAt, "expiresAt") : null;
@@ -294,7 +335,7 @@ export class Service {
           adapter.id,
           input.label,
           input.credential ? seal(this.options.key, id, input.credential) : null,
-          JSON.stringify(input.resources),
+          JSON.stringify(resources),
           JSON.stringify(operations),
           expiresAt,
           this.now().toISOString(),
@@ -308,12 +349,18 @@ export class Service {
   async checkConnection(id: string): Promise<Connection> {
     const row = await this.connectionRow(id);
     if (row.status === "revoked") return toConnection(row);
-    const code = await this.probe(row, this.credentialOf(row));
+    const code = await this.probe(row);
+    const unproven = code === null && this.adapter(row.adapter).provable === false;
     const updated = await this.db.tx((tx) =>
       tx.query<ConnectionRow>(
         `UPDATE app_connections SET status = $2, checked_at = $3, check_code = $4
          WHERE id = $1 AND status <> 'revoked' RETURNING *`,
-        [id, code ? "needs_attention" : "active", this.now().toISOString(), code],
+        [
+          id,
+          code ? "needs_attention" : "active",
+          this.now().toISOString(),
+          unproven ? "not_proven" : code,
+        ],
       ),
     );
     return toConnection(updated[0] ?? (await this.connectionRow(id)));
@@ -383,8 +430,8 @@ export class Service {
     const { execution } = begun;
     try {
       const output = await operation.execute(run.input, {
-        credential: this.credentialOf(row),
-        signal: AbortSignal.timeout(this.options.timeoutMs ?? 20_000),
+        credential: await this.credentialOf(row),
+        signal: AbortSignal.timeout(this.timeout(row.adapter)),
         idempotencyKey: `${request.project}:${execution.idempotencyKey}`,
         recipients: begun.recipients,
       });
@@ -403,6 +450,7 @@ export class Service {
       const known = error instanceof AdapterError;
       const state = known && error.certain ? "failed" : "unknown";
       const code = known ? error.code : "unexpected_error";
+      if (code === "sign_in_again") await this.markBroken(row.id, code);
       await this.engine.complete(execution.id, { state, errorCode: code });
       return {
         status: state,
@@ -501,15 +549,32 @@ export class Service {
     return { access, authority: { ok: true } };
   }
 
-  private async probe(row: ConnectionRow, credential: string | null): Promise<string | null> {
+  private timeout(adapter?: string): number {
+    if (adapter && this.adapter(adapter).slow) return SLOW_MS;
+    return this.options.timeoutMs ?? 20_000;
+  }
+
+  private async markBroken(id: string, code: string): Promise<void> {
+    await this.db.tx((tx) =>
+      tx.query(
+        `UPDATE app_connections SET status = 'needs_attention', check_code = $2
+         WHERE id = $1 AND status = 'active'`,
+        [id, code],
+      ),
+    );
+  }
+
+  /** Checks the stored credential, or a new one before it is stored. */
+  private async probe(row: ConnectionRow, candidate?: string): Promise<string | null> {
     const adapter = this.adapter(row.adapter);
-    if (adapter.needsCredential && !credential) return "credential_missing";
     if (expired(row, this.now())) return "credential_expired";
     try {
+      const credential = candidate ?? (await this.credentialOf(row));
+      if (adapter.needsCredential && !credential) return "credential_missing";
       await adapter.check(
         credential,
         JSON.parse(row.resources) as string[],
-        AbortSignal.timeout(this.options.timeoutMs ?? 20_000),
+        AbortSignal.timeout(this.options.timeoutMs ?? 30_000),
       );
       return null;
     } catch (error) {
@@ -517,8 +582,127 @@ export class Service {
     }
   }
 
-  private credentialOf(row: ConnectionRow): string | null {
-    return row.credential ? open(this.options.key, row.id, row.credential) : null;
+  /** Opens the credential and renews it first when it is about to end. */
+  private async credentialOf(row: ConnectionRow): Promise<string | null> {
+    const renew = this.adapter(row.adapter).signIn?.renew;
+    if (!row.credential) return null;
+    const current = open(this.options.key, row.id, row.credential);
+    if (!renew) return current;
+    // Some providers accept each refresh token once, so only one process may use it.
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const now = this.now().getTime();
+      const claimed = await this.db.tx((tx) =>
+        tx.query(
+          `INSERT INTO app_renewals (connection_id, until) VALUES ($1, $2)
+           ON CONFLICT (connection_id) DO UPDATE SET until = excluded.until
+           WHERE app_renewals.until < $3 RETURNING connection_id`,
+          [row.id, new Date(now + 60_000).toISOString(), new Date(now).toISOString()],
+        ),
+      );
+      if (claimed.length === 0) {
+        await Bun.sleep(250);
+        continue;
+      }
+      try {
+        const latest = (await this.connectionRow(row.id)).credential;
+        if (!latest) return null;
+        const value = open(this.options.key, row.id, latest);
+        const next = await renew(value);
+        if (!next) return value;
+        await this.db.tx((tx) =>
+          tx.query("UPDATE app_connections SET credential = $2 WHERE id = $1 AND credential = $3", [
+            row.id,
+            seal(this.options.key, row.id, next),
+            latest,
+          ]),
+        );
+        return next;
+      } finally {
+        await this.db.tx((tx) =>
+          tx.query("DELETE FROM app_renewals WHERE connection_id = $1", [row.id]),
+        );
+      }
+    }
+    throw new AdapterError("provider_unreachable", true);
+  }
+
+  /** Returns the provider page where the owner signs in. The answer comes to `finishSignIn`. */
+  async startSignIn(input: SignInInput, origin: string): Promise<{ url: string }> {
+    const existing = input.connectionId ? await this.connectionRow(input.connectionId) : null;
+    if (existing?.status === "revoked")
+      throw new ConnectError("connection_revoked", undefined, 409);
+    const id = existing?.adapter ?? input.adapter ?? "";
+    const adapter = this.adapter(id);
+    const signIn = adapter.signIn;
+    if (!signIn) throw new ConnectError("invalid_input", "This service uses a key, not a sign-in");
+    if (!input.clientId || !input.clientSecret) {
+      throw new ConnectError("invalid_input", "Enter the client id and secret of your own app");
+    }
+    if (signIn.developerToken && !input.developerToken) {
+      throw new ConnectError("invalid_input", "This service also needs a developer token");
+    }
+    const resources = existing ? (JSON.parse(existing.resources) as string[]) : input.resources;
+    if (!existing) {
+      if (!input.project || !input.label) throw new ConnectError("invalid_input", "project, label");
+      await this.db.tx((tx) => this.requireProject(input.project ?? "", tx));
+      if (resources.length === 0 && !signIn.findsAccount) {
+        throw new ConnectError("invalid_input", adapter.resource?.hint);
+      }
+    }
+    const now = this.now().getTime();
+    for (const [key, item] of this.signIns) if (item.until < now) this.signIns.delete(key);
+    if (this.signIns.size >= 50) throw new ConnectError("too_many_sign_ins", undefined, 429);
+    const state = randomBytes(32).toString("base64url");
+    const verifier = randomBytes(32).toString("base64url");
+    const redirectUri = `${origin}/oauth/callback`;
+    this.signIns.set(state, {
+      ...input,
+      adapter: id,
+      resources,
+      verifier,
+      redirectUri,
+      until: now + 10 * 60_000,
+    });
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    return {
+      url: signIn.url({ clientId: input.clientId, redirectUri, state, challenge, resources }),
+    };
+  }
+
+  /** The random state proves that this answer belongs to a sign-in the owner started. */
+  async finishSignIn(state: string, code: string): Promise<Connection> {
+    const pending = this.signIns.get(state);
+    this.signIns.delete(state);
+    const signIn = pending ? this.adapter(pending.adapter).signIn : undefined;
+    if (!pending || !signIn || pending.until < this.now().getTime()) {
+      throw new ConnectError("sign_in_expired", "Start the sign-in again from the console", 409);
+    }
+    if (!code) throw new ConnectError("sign_in_refused", "The provider gave no access", 409);
+    const { credential, resources } = await signIn
+      .finish({
+        client: {
+          clientId: pending.clientId,
+          clientSecret: pending.clientSecret,
+          ...(pending.developerToken ? { developerToken: pending.developerToken } : {}),
+        },
+        code,
+        redirectUri: pending.redirectUri,
+        verifier: pending.verifier,
+        resources: pending.resources,
+      })
+      .catch((error: unknown) => {
+        const reason = error instanceof AdapterError ? error.code : "failed";
+        throw new ConnectError(reason, FIXES[reason] ?? "The provider refused the sign-in", 409);
+      });
+    if (pending.connectionId) return this.rotateConnection(pending.connectionId, credential);
+    return this.addConnection({
+      project: pending.project ?? "",
+      adapter: pending.adapter,
+      label: pending.label ?? "",
+      resources: [...resources],
+      credential,
+      ...(pending.operations ? { operations: pending.operations } : {}),
+    });
   }
 
   private adapter(id: string): Adapter {
