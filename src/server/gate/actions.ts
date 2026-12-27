@@ -7,6 +7,15 @@ import { restOperation } from "../operations/rest.js";
  * here, so a caller cannot describe a publication as a draft.
  */
 export const SERVICE_ACTIONS: Record<string, Access> = {
+  "store.catalog_list": "read",
+  "store.item_get": "read",
+  "store.translations_missing": "read",
+  "store.products_from_links": "draft",
+  "store.product_update": "write",
+  "store.collection_save": "write",
+  "store.guide_save": "write",
+  "store.products_publish": "write",
+  "store.item_unpublish": "write",
   "email.campaign": "write",
   "email.test": "internal",
   "crm.contact.update": "internal",

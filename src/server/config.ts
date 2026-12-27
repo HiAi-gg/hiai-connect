@@ -44,6 +44,7 @@ export type AppConfig = {
   chatgptTimeoutMs: number;
   buildSha: string;
   refreshWorker: boolean;
+  storeWrites?: { project: string; store: string; org: string; actor: string };
   allowLiveWrites: boolean;
   linkedinVersion?: string;
   appCredentials: Partial<Record<OauthProvider, OAuthClient>>;
@@ -133,6 +134,19 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     chatgptTimeoutMs: numberEnv(env.CONNECT_CHATGPT_TIMEOUT_MS, 20_000),
     buildSha: env.CONNECT_BUILD_SHA?.trim() || "unknown",
     refreshWorker: env.CONNECT_REFRESH_WORKER === "true",
+    ...(env.CONNECT_STORE_PROJECT &&
+    env.CONNECT_STORE_ID &&
+    env.CONNECT_STORE_ORG &&
+    env.CONNECT_STORE_ACTOR
+      ? {
+          storeWrites: {
+            project: env.CONNECT_STORE_PROJECT,
+            store: env.CONNECT_STORE_ID,
+            org: env.CONNECT_STORE_ORG,
+            actor: env.CONNECT_STORE_ACTOR,
+          },
+        }
+      : {}),
     allowLiveWrites: env.CONNECT_ALLOW_LIVE_WRITES === "true",
     ...(env.CONNECT_LINKEDIN_VERSION ? { linkedinVersion: env.CONNECT_LINKEDIN_VERSION } : {}),
     appCredentials: {
