@@ -26,6 +26,8 @@ From a clone: `bun run server`. The schema is created on the first start. `/heal
 | `CONNECT_REFRESH_WORKER`                                    | `true` renews tokens in the background, shortly before they end           |
 | `CONNECT_EXTERNAL_CONNECTIONS`                              | A note about access outside this server: `{"checkedOn":"...","items":[]}` |
 | `CONNECT_CATALOG_EXTRA`                                     | Extra fields for `GET /api/v1/operations`                                 |
+| `CONNECT_ROLES`                                             | Names of the callers with a role, see below                               |
+| `CONNECT_SERVICE_ACTIONS`                                   | Actions of your own services, see below                                   |
 
 ## Callers
 
@@ -42,17 +44,17 @@ From a clone: `bun run server`. The schema is created on the first start. `/heal
 
 A caller sends `Authorization: Bearer <JWT>`, signed with HS256 and its secret. Claims: `iss` is the issuer, `sub` the service id, `aud` is `hiai-connect`, then `iat`, `nbf`, `exp` and `scopes`. `actor` names the person behind the call. The token cannot ask for more than the entry allows.
 
-A caller also needs a grant for each project. Three names have a role: `admin` manages projects, grants and rules, `post` publishes to social networks, and `marketing` reads shared analytics.
+A caller also needs a grant for each project. Three callers have a role: one manages projects, grants and rules, one publishes to social networks, and one reads shared analytics. By default they are called `admin`, `post` and `marketing`. To use other names, set `CONNECT_ROLES`, for example `{"publish":"blog"}`.
 
-| Scope                                                              | Allows                             |
-| ------------------------------------------------------------------ | ---------------------------------- |
-| `projects.read`, `projects.write`                                  | Projects and grants                |
-| `connections.read`, `connections.write`, `connections.revoke`      | Accounts                           |
-| `oauth.start`                                                      | Start a sign-in                    |
-| `operations.execute`                                               | Reads                              |
-| `operations.execute:publish`, `:ads.write`, `:ga4.write`, `:write` | The matching writes                |
-| `actions.submit`                                                   | Ask before the caller's own action |
-| `control.read`, `control.write`, `approvals.decide`                | Rules and decisions, `admin` only  |
+| Scope                                                              | Allows                                    |
+| ------------------------------------------------------------------ | ----------------------------------------- |
+| `projects.read`, `projects.write`                                  | Projects and grants                       |
+| `connections.read`, `connections.write`, `connections.revoke`      | Accounts                                  |
+| `oauth.start`                                                      | Start a sign-in                           |
+| `operations.execute`                                               | Reads                                     |
+| `operations.execute:publish`, `:ads.write`, `:ga4.write`, `:write` | The matching writes                       |
+| `actions.submit`                                                   | Ask before the caller's own action        |
+| `control.read`, `control.write`, `approvals.decide`                | Rules and decisions, managing caller only |
 
 ## Routes
 
@@ -91,6 +93,31 @@ The body and the content type pass through unchanged, up to 32 MB. The answer is
 Forwarding works for X, LinkedIn, Instagram, Threads, YouTube, Pinterest, Exa and Firecrawl, and only to their API addresses. Token addresses are refused. Writes to social networks need `operations.execute:publish`.
 
 To move a token that you already have, send `tokenExpiresAt` with the credentials to `POST /connections` or `/reconnect`. Connect then renews it, so stop renewing it yourself.
+
+## Your own actions
+
+A service can ask for a decision about something that it does itself, such as `email.campaign` or `publish.article`. Add the actions of your own services with `CONNECT_SERVICE_ACTIONS`:
+
+```json
+{
+  "shop": {
+    "actions": { "item_get": "read", "item_update": "write" },
+    "exact": true,
+    "writers": [
+      {
+        "project": "<project id>",
+        "account": "shop",
+        "resource": "demo",
+        "actors": ["<person id>"]
+      }
+    ]
+  }
+}
+```
+
+The names become `shop.item_get` and `shop.item_update`, and rules can use `shop.*`. The access level is `read`, `draft`, `internal` or `write`. A group cannot take the name of a provider or of a built-in action.
+
+`exact` is optional and stricter. Only the managing caller may submit such a command, on behalf of a person. `content` is a SHA-256 of the command, and `idempotencyKey` and `subject` are `shop:` with another SHA-256. An approval covers this one content, and the result needs a receipt with the same hash. Only the people in `writers` may change something. Keep the group in the settings while it has unfinished commands.
 
 ## Rules
 

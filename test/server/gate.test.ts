@@ -3,6 +3,7 @@ import { GATE_SCHEMA } from "../../src/index.js";
 import type { Database } from "../../src/server/db/client.js";
 import { insertGrant, insertProject } from "../../src/server/db/repo.js";
 import type { AppDeps } from "../../src/server/deps.js";
+import type { ActionGroups } from "../../src/server/gate/service-actions.js";
 import gateSql from "../../src/server/migrations/0003_gate.sql" with { type: "text" };
 import { serviceToken, testConfig } from "./fixtures.js";
 import { dataOf, emptySchema, makeDeps, openSchema, send, testApp } from "./helpers.js";
@@ -366,13 +367,43 @@ test("a plain sentence about analytics covers the real Google operations", async
   ]);
 });
 
-test("store command requires the exact approval and actor, then reconciles a lost response", async () => {
+const shopActions = (): ActionGroups => ({
+  shop: {
+    actions: { item_get: "read", item_update: "write" },
+    exact: true,
+    writers: [{ project: alpha, account: "shop", resource: "demo", actors: ["owner", "editor"] }],
+  },
+});
+
+test("a role follows the name in the settings", async () => {
+  config.roles = { ...config.roles, manage: "marketing" };
+  expect((await call("control/overview")).status).toBe(403);
+  const manager = as("marketing", CONTROL, "owner-1");
+  config.trust = config.trust.map((entry) =>
+    entry.serviceId === "marketing" ? { ...entry, scopes: [...entry.scopes, ...CONTROL] } : entry,
+  );
+  expect((await call("control/overview", undefined, manager)).status).toBe(200);
+});
+
+test("an own action without the exact rules works like a built-in one", async () => {
+  const input = { projectId: alpha, action: "lab.sample_order", observed: "executed" };
+  const token = as("post", ["actions.submit"]);
+  expect((await call("actions/check", input, token)).status).toBe(404);
+  config.serviceActions = {
+    lab: { actions: { sample_order: "write" }, exact: false, writers: [] },
+  };
+  expect(dataOf((await call("actions/check", input, token)).json).effect).toBe("review");
+  await rules([{ id: "lab", effect: "allow", actions: ["lab.*"] }]);
+  expect(dataOf((await call("actions/check", input, token)).json).effect).toBe("allow");
+});
+
+test("an exact command requires the exact approval and actor, then reconciles a lost response", async () => {
   const token = as("admin", ["actions.submit"], "editor");
-  const key = "store:" + "b".repeat(64),
+  const key = "shop:" + "b".repeat(64),
     content = "a".repeat(64);
   const input = {
     projectId: alpha,
-    action: "store.product_update",
+    action: "shop.item_update",
     accountId: "shop",
     resource: "demo",
     subject: key,
@@ -380,9 +411,10 @@ test("store command requires the exact approval and actor, then reconciles a los
     content,
   };
   const begin = async () => dataOf((await call("actions/begin", input, token)).json);
-  expect((await call("actions/begin", input, token)).status).toBe(403);
+  // Without the setting the server does not know the action at all.
+  expect((await call("actions/begin", input, token)).status).toBe(404);
   config.allowLiveWrites = false;
-  config.storeWrites = { project: alpha, store: "shop", org: "demo", actors: ["owner", "editor"] };
+  config.serviceActions = shopActions();
   for (const delta of [{ projectId: beta }, { accountId: "other" }, { resource: "other" }])
     expect((await call("actions/begin", { ...input, ...delta }, token)).status).toBe(403);
   expect(
@@ -441,13 +473,13 @@ test("store command requires the exact approval and actor, then reconciles a los
   expect((await begin()).status).toBe("done");
 });
 
-test("store rejections, policy and the live switch stop the command", async () => {
-  config.storeWrites = { project: alpha, store: "shop", org: "demo", actors: ["owner", "editor"] };
+test("rejections, rules and the list of writers stop the command", async () => {
+  config.serviceActions = shopActions();
   const token = as("admin", ["actions.submit"], "editor");
-  const key = `store:${"f".repeat(64)}`;
+  const key = `shop:${"f".repeat(64)}`;
   const input = {
     projectId: alpha,
-    action: "store.product_update",
+    action: "shop.item_update",
     accountId: "shop",
     resource: "demo",
     subject: key,
@@ -458,9 +490,9 @@ test("store rejections, policy and the live switch stop the command", async () =
   expect(dataOf((await begin()).json).status).toBe("waiting");
   await decide(await pendingIds(), "reject");
   expect(dataOf((await begin()).json).status).toBe("denied");
-  await rules([{ id: "pause", effect: "deny", actions: ["store.*"] }]);
+  await rules([{ id: "pause", effect: "deny", actions: ["shop.*"] }]);
   expect(dataOf((await begin()).json).status).toBe("denied");
-  delete config.storeWrites;
+  config.serviceActions = { shop: { ...shopActions().shop, writers: [] } } as ActionGroups;
   expect((await begin()).status).toBe(403);
   expect(
     (await call("actions/begin", input, as("post", ["actions.submit"], "editor"))).status,

@@ -1,6 +1,7 @@
 import { signServiceJwt } from "../../src/server/auth/jwt.js";
 import type { AppConfig } from "../../src/server/config.js";
 import type { ServiceId } from "../../src/server/providers/catalog.js";
+import { DEFAULT_ROLES } from "../../src/server/providers/catalog.js";
 
 export const RETURN_URL = "https://app.example/oauth/return";
 export const MARKETING_SECRET = "marketing-test-secret";
@@ -66,6 +67,8 @@ export function testConfig(patch?: Partial<AppConfig>): AppConfig {
     chatgptTimeoutMs: 40,
     buildSha: "test-sha",
     refreshWorker: false,
+    roles: DEFAULT_ROLES,
+    serviceActions: {},
     allowLiveWrites: false,
     appCredentials: {
       google: { clientId: "google-client", clientSecret: "google-app-secret" },

@@ -16,7 +16,7 @@ import { rejectUnknown } from "../http/body.js";
 import type { AttemptFence } from "../http/transport.js";
 import { googleAnalyticsOnly } from "../oauth/flow.js";
 import { socialProductOwnerDenial } from "../policy/product-boundary.js";
-import { GA4_PORTFOLIO_DISCOVER_SCOPE, ROLES } from "../providers/catalog.js";
+import { GA4_PORTFOLIO_DISCOVER_SCOPE } from "../providers/catalog.js";
 import { refreshConnection } from "../refresh/refresh.js";
 import { executeChatGpt, isChatGptOperation } from "./chatgpt.js";
 import { executeFixedSequence, fixedProvider, isFixedOperation, writeScopeFor } from "./fixed.js";
@@ -45,23 +45,24 @@ export async function executeOperation(
   const access = await requireActorProject(deps.database, actor, input.projectId);
   requireScope(access.scopes, executionScope);
   const portfolio = deps.config.ga4Portfolio;
+  const isReporter = actor.serviceId === deps.config.roles.report;
   if (
     discovery &&
     (!portfolio ||
       portfolio.connectionId !== input.connectionId ||
-      actor.serviceId !== ROLES.manage ||
+      actor.serviceId !== deps.config.roles.manage ||
       actor.actorId !== portfolio.ownerId)
   ) {
     throw new HttpError(403, "resource_not_granted");
   }
   const mi = intelligenceBinding(
     deps.config.intelligenceBindings ?? [],
-    actor.serviceId,
+    isReporter,
     input,
     portfolio,
   );
   const scope = mi ? (mi.searchProperty ? SEARCH_SCOPE : ADS_SCOPE) : ANALYTICS_READONLY;
-  const binding = discovery ? undefined : portfolioBinding(portfolio, actor.serviceId, input);
+  const binding = discovery ? undefined : portfolioBinding(portfolio, isReporter, input);
   const connection = await findConnection(deps.database, input.connectionId);
   if (!connection) throw new HttpError(404, "connection_not_found");
   if (!mi && !binding && connection.projectId !== input.projectId)
@@ -151,7 +152,7 @@ export async function executeOperation(
       input.projectId,
       operation,
       executionScope,
-      deps.config.allowLiveWrites,
+      deps.config,
     );
     if (discovery) {
       if (credential.kind !== "oauth") throw new HttpError(409, "credential_missing");
@@ -203,7 +204,7 @@ function operationFence(
   projectId: string,
   operation: string,
   executionScope: typeof GA4_PORTFOLIO_DISCOVER_SCOPE | "operations.execute",
-  allowLiveWrites: boolean,
+  config: Pick<AppDeps["config"], "allowLiveWrites" | "roles">,
 ): AttemptFence {
   return {
     prepare: async () => {
@@ -214,9 +215,12 @@ function operationFence(
       if (!writeScope) return;
       const writeDenial = scopeDenial(scopes, writeScope);
       if (writeDenial) throw new HttpError(403, writeDenial);
-      const ownerDenial = socialProductOwnerDenial(actor.serviceId, operation);
+      const ownerDenial = socialProductOwnerDenial(
+        actor.serviceId === config.roles.publish,
+        operation,
+      );
       if (ownerDenial) throw new HttpError(403, ownerDenial);
-      if (!allowLiveWrites) throw new HttpError(403, "policy_write_disabled");
+      if (!config.allowLiveWrites) throw new HttpError(403, "policy_write_disabled");
     },
     release: () => releaseGrantFence(tx),
   };

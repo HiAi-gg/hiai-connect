@@ -2,7 +2,7 @@ import type { BoundResources, CredentialBlob } from "../db/types.js";
 import { HttpError } from "../errors.js";
 import { rejectUnknown } from "../http/body.js";
 import type { OutboundRequest } from "../http/transport.js";
-import { GOOGLE_ADS_ORIGIN, ROLES } from "../providers/catalog.js";
+import { GOOGLE_ADS_ORIGIN } from "../providers/catalog.js";
 import type { Ga4Portfolio } from "./ga4-portfolio.js";
 
 export const SEARCH_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
@@ -68,7 +68,7 @@ export function parseIntelligenceBindings(raw?: string): IntelligenceBinding[] {
 
 export function intelligenceBinding(
   bindings: readonly IntelligenceBinding[],
-  serviceId: string,
+  isReporter: boolean,
   input: {
     operation: string;
     projectId: string;
@@ -81,7 +81,7 @@ export function intelligenceBinding(
   const op = MI_OPS.find((e) => e === input.operation);
   if (!op && found.length === 0) return;
   const b = found.find((x) => x.projectId === input.projectId);
-  if (!b || !op || serviceId !== ROLES.report) throw new HttpError(403, "resource_not_granted");
+  if (!b || !op || !isReporter) throw new HttpError(403, "resource_not_granted");
   if (op === "search_console.query") {
     if (!("hostname" in b) || input.payload.expectedHostname !== b.hostname)
       throw new HttpError(403, "resource_not_granted");

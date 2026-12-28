@@ -1,6 +1,5 @@
 import type { AppDeps } from "../deps.js";
 import { operationsForProvider } from "../operations/fixed.js";
-import { ROLES } from "../providers/catalog.js";
 import { operationAccess } from "./actions.js";
 
 type Row = {
@@ -74,9 +73,10 @@ export async function overview(deps: AppDeps) {
     })),
     connections: connections.map((row) => {
       const used = usage.filter((item) => item.connection_id === row.id);
+      const owner = row.source_service === deps.config.roles.publish ? row.source_service : null;
       const bindings = bindingsOf(deps, row);
       const bound = new Set(bindings.map((item) => item.projectId));
-      const problems = problemsOf(row);
+      const problems = problemsOf(row, owner);
       return {
         id: row.id,
         projectId: row.project_id,
@@ -121,15 +121,13 @@ export async function overview(deps: AppDeps) {
         enforced: routes
           .filter((item) => item.connection_id === row.id)
           .map((item) => ({ projectId: item.project_id, operation: item.operation })),
-        ownedBy: row.source_service === ROLES.publish ? row.source_service : null,
-        revoke:
-          row.source_service === ROLES.publish
-            ? `Disconnect the account in ${row.source_service}`
-            : "Revoke here, then remove the app at the provider",
-        recovery:
-          row.source_service === ROLES.publish
-            ? `Sign in again in ${row.source_service}. Rules stay in place`
-            : "Reconnect the same account. Projects and rules stay in place",
+        ownedBy: owner,
+        revoke: owner
+          ? `Disconnect the account in ${owner}`
+          : "Revoke here, then remove the app at the provider",
+        recovery: owner
+          ? `Sign in again in ${owner}. Rules stay in place`
+          : "Reconnect the same account. Projects and rules stay in place",
       };
     }),
     external: deps.config.external,
@@ -180,13 +178,10 @@ function operationsOf(row: Row, used: Array<{ classification: string }>): string
   return [...new Set([...possible, ...used.map((item) => item.classification)])];
 }
 
-function problemsOf(row: Row): Problem[] {
+function problemsOf(row: Row, owner: string | null): Problem[] {
   if (row.status === "revoked") return [];
   const problems: Problem[] = [];
-  const reconnect =
-    row.source_service === ROLES.publish
-      ? `Sign in again in ${row.source_service}`
-      : "Reconnect this account";
+  const reconnect = owner ? `Sign in again in ${owner}` : "Reconnect this account";
   if (!row.has_credential) {
     problems.push({
       code: "credential_missing",

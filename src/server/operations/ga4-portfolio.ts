@@ -1,6 +1,5 @@
 import { HttpError } from "../errors.js";
 import type { FetchImpl } from "../http/transport.js";
-import { ROLES } from "../providers/catalog.js";
 
 type Binding = {
   projectId: string;
@@ -67,7 +66,7 @@ export function parseGa4Portfolio(raw: string | undefined): Ga4Portfolio | undef
 
 export function portfolioBinding(
   portfolio: Ga4Portfolio | undefined,
-  serviceId: string,
+  isReporter: boolean,
   input: {
     connectionId: string;
     projectId: string;
@@ -76,7 +75,7 @@ export function portfolioBinding(
   },
 ): Binding | undefined {
   if (!portfolio || portfolio.connectionId !== input.connectionId) return undefined;
-  if (serviceId !== ROLES.report || input.operation !== "ga4.run_report") {
+  if (!isReporter || input.operation !== "ga4.run_report") {
     throw new HttpError(403, "resource_not_granted");
   }
   const binding = portfolio.bindings.find(

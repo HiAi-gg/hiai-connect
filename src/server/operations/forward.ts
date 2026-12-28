@@ -8,7 +8,6 @@ import type { AppDeps } from "../deps.js";
 import { HttpError, isAbortError } from "../errors.js";
 import { type OperationInput, runGated } from "../gate/gate.js";
 import type { RequestIds } from "../http/body.js";
-import { ROLES } from "../providers/catalog.js";
 import { refreshConnection } from "../refresh/refresh.js";
 
 /**
@@ -184,7 +183,8 @@ export async function forwardRequest(
     if (read || !forward.publish) return;
     const denial = scopeDenial(access.scopes, "operations.execute:publish");
     if (denial) throw new HttpError(403, denial);
-    if (actor.serviceId !== ROLES.publish) throw new HttpError(403, "product_owner_denied");
+    if (actor.serviceId !== deps.config.roles.publish)
+      throw new HttpError(403, "product_owner_denied");
     if (!deps.config.allowLiveWrites) throw new HttpError(403, "policy_write_disabled");
   };
   await authorize();

@@ -1,6 +1,6 @@
 {
   "name": "@hiai-gg/hiai-connect",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Open-source access controls and approval workflows for AI agents, with a local demo and a record of each decision.",
   "license": "MIT",
   "private": true,
