@@ -214,7 +214,7 @@ export function createApp(deps: AppDeps) {
     )
     .post("/api/v1/operations", ({ request, set }) =>
       adapt(deps, set, request, async (ids) =>
-        runOperation(deps, await actorOf(deps, request), await readObject(request), ids),
+        runOperation(deps, await actorOf(deps, request, true), await readObject(request), ids),
       ),
     );
 }
@@ -382,6 +382,11 @@ async function runOperation(
   body: Record<string, unknown>,
   ids: RequestIds,
 ) {
+  if (actor.reportOnly) {
+    if (body.operation !== "ga4.run_report" && body.operation !== "search_console.query")
+      throw new HttpError(403, "insufficient_scope");
+    rejectUnknown(body, ["projectId", "connectionId", "operation", "payload"]);
+  }
   rejectUnknown(body, [
     "projectId",
     "connectionId",
@@ -431,12 +436,18 @@ async function callback(
   }
 }
 
-async function actorOf(deps: AppDeps, request: Request): Promise<VerifiedActor> {
-  return verifyServiceJwt(
+async function actorOf(
+  deps: AppDeps,
+  request: Request,
+  operations = false,
+): Promise<VerifiedActor> {
+  const actor = verifyServiceJwt(
     readBearer(request),
     deps.config,
     Math.floor(deps.now().getTime() / 1000),
   );
+  if (actor.reportOnly && !operations) throw new HttpError(403, "insufficient_scope");
+  return actor;
 }
 
 async function adapt(

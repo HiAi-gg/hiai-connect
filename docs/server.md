@@ -126,3 +126,11 @@ New rules only record what they would do. `POST /control/routes` with `"enforced
 ## Back up
 
 Back up the database and the encryption keys in different places. Credentials cannot be read without the keys.
+
+## Secondary report issuer
+
+A reporting service can use one additional issuer during a migration. Keep the primary entry in `CONNECT_SERVICE_TRUST` and add a second entry with the same reporting `serviceId`, a unique `issuer`, a different random secret of at least 32 characters, `"reportOnly": true` and `"scopes": ["operations.execute"]`. The primary must already have this scope. The service name follows `CONNECT_ROLES.report`.
+
+Use the same JWT claims as the primary, with the new issuer and only the execution scope. Omit `actor`. The secondary issuer can call only `POST /api/v1/operations` for `ga4.run_report` and `search_console.query`. Send only `projectId`, `connectionId`, `operation` and `payload`. All existing project, resource and provider checks still apply. Removing the second entry and restarting the server removes this access without changing the original caller or project grants.
+
+Test both issuers before switching readers. A request to a management endpoint with the secondary token must return 403. Confirm that removing a project grant also blocks the secondary token. Keep the primary issuer configured while draining requests.

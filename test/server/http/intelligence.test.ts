@@ -6,7 +6,7 @@ import {
   parseIntelligenceBindings,
   SEARCH_SCOPE,
 } from "../../../src/server/operations/intelligence.js";
-import { RETURN_URL, serviceToken } from "../fixtures.js";
+import { RETURN_URL, reportIssuer, serviceToken } from "../fixtures.js";
 import {
   assertSecretFree,
   dataOf,
@@ -107,9 +107,9 @@ async function fixture(s: string) {
       ? { projectId, connectionId, siteUrl, hostname }
       : { projectId, connectionId, customerId, loginCustomerId };
   deps.config.intelligenceBindings = parseIntelligenceBindings(JSON.stringify([binding]));
-  return async (operation: string, payload: Record<string, unknown>) =>
+  return async (operation: string, payload: Record<string, unknown>, bearer = token) =>
     send(app, "/api/v1/operations", {
-      token,
+      token: bearer,
       body: { projectId, connectionId, operation, payload },
     });
 }
@@ -270,3 +270,70 @@ test("Search Console errors are never mapped to Ads permissions", async () => {
   expect(r.status).toBe(403);
   expect(JSON.parse(r.text).error.code).toBe("upstream_forbidden");
 });
+
+test("secondary issuer only reads bound reports and follows grant revocation", async () => {
+  const run = await fixture(SEARCH_SCOPE);
+  const extra = reportIssuer(deps.config);
+  const token = serviceToken("marketing", extra);
+  const op = "search_console.query";
+  expect((await run(op, payload, token)).status).toBe(200);
+  expect((await run(op, payload)).status).toBe(200);
+  expect((await run(op, { ...payload, expectedHostname: "other.example" }, token)).status).toBe(
+    403,
+  );
+  expect(
+    (await run(op, payload, serviceToken("marketing", { ...extra, actor: "staff" }))).status,
+  ).toBe(403);
+  expect((await run(op, payload, serviceToken("marketing", { ...extra, scopes: [] }))).status).toBe(
+    403,
+  );
+  expect(
+    (
+      await run(
+        op,
+        payload,
+        serviceToken("marketing", { ...extra, scopes: ["operations.execute", "projects.read"] }),
+      )
+    ).status,
+  ).toBe(403);
+  expect((await run(op, payload, serviceToken("post", extra))).status).toBe(401);
+  expect(
+    (
+      await run(
+        op,
+        payload,
+        serviceToken("marketing", { issuer: extra.issuer, scopes: extra.scopes }),
+      )
+    ).status,
+  ).toBe(401);
+  expect((await run(op, payload, serviceToken("marketing", { secret: extra.secret }))).status).toBe(
+    401,
+  );
+  for (const other of [
+    "ga4.discover_portfolio",
+    "ga4.create_property",
+    "google_ads.keyword_volume",
+    "google_ads.list_accessible_customers",
+    "x.publish_tweet",
+    "search_console.query.extra",
+    "unknown",
+  ]) {
+    expect((await run(other, {}, token)).status).toBe(403);
+  }
+  for (const path of ["operations", "control/overview", "connections", "projects"]) {
+    expect((await send(app, `/api/v1/${path}`, { token })).status).toBe(403);
+  }
+  for (const path of [
+    "grants",
+    "connections/oauth/start",
+    "connections/any/forward",
+    "connections/any/refresh",
+    "actions/check",
+  ]) {
+    expect((await send(app, `/api/v1/${path}`, { token, body: {} })).status).toBe(403);
+  }
+  await database.sql`delete from service_grants where service_id='marketing'`;
+  expect((await run(op, payload, token)).status).toBe(403);
+  expect((await run(op, payload)).status).toBe(403);
+  expect(calls).toHaveLength(2);
+}, 20000);
