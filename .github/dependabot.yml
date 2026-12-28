@@ -7,6 +7,12 @@ updates:
     groups:
       minor:
         update-types: [minor, patch]
+    # A new major version of these two changes types or the wire format. It gets its own change.
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
