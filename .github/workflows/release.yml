@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -32,7 +32,12 @@ jobs:
         env:
           PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
           REQUIRE_PRIVATE_TERMS: "true"
-      - run: cd release && sha256sum *.tgz > SHA256SUMS
-      - run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md"
+      - name: One file with a fixed name for the install command, and the checksums
+        run: cd release && cp *.tgz hiai-connect.tgz && sha256sum *.tgz > SHA256SUMS
+      - name: The notes are this version's part of the changelog
+        run: |
+          awk -v v="## ${GITHUB_REF_NAME#v}" '$0==v{p=1;next} /^## /{p=0} p' CHANGELOG.md > notes.md
+          grep -q '^- ' notes.md
+      - run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

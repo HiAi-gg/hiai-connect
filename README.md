@@ -33,11 +33,11 @@ bun run demo --console
 
 ## Install
 
-| Way          | Command                                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Release file | `bun add --global https://github.com/HiAi-gg/hiai-connect/releases/download/v0.4.0/hiai-gg-hiai-connect-0.4.0.tgz` |
-| Docker       | `docker build -t hiai-connect .`                                                                                   |
-| Source       | `git clone`, then `bun src/app/cli.ts`                                                                             |
+| Way          | Command                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------- |
+| Release file | `bun add --global https://github.com/HiAi-gg/hiai-connect/releases/latest/download/hiai-connect.tgz` |
+| Docker       | `docker build -t hiai-connect .`                                                                     |
+| Source       | `git clone`, then `bun src/app/cli.ts`                                                               |
 
 The release file and the image include the console. [Quick start](docs/quick-start.md) then connects a GitHub repository in read-only mode with your own token.
 

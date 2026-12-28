@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.3
 
+- The release has a file with a fixed name, so one install command always gives the newest version.
 - Server: the Pinterest sign-in asks for everything that publishing a pin needs.
 
 ## 0.4.2
