@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { parseRoles } from "../../../src/server/config.js";
+import { loadConfig, parseRoles, parseTrust } from "../../../src/server/config.js";
 import { RESERVED_GROUPS } from "../../../src/server/gate/actions.js";
 import {
   exactGroup,
   groupAccess,
   parseServiceActions,
 } from "../../../src/server/gate/service-actions.js";
+import { reportIssuer, syntheticRuntimeEnv, testConfig } from "../fixtures.js";
 
 const parse = (value: unknown) => parseServiceActions(JSON.stringify(value), RESERVED_GROUPS);
 const writer = { project: "p", account: "shop", resource: "demo", actors: ["editor"] };
@@ -50,4 +51,37 @@ test("roles keep their usual names and never share one", () => {
   expect(parseRoles('{"publish":"blog"}').publish).toBe("blog");
   for (const raw of ['{"publish":"admin"}', '{"owner":"x"}', '{"manage":"Not valid"}', "[]"])
     expect(() => parseRoles(raw)).toThrow("invalid configuration: CONNECT_ROLES");
+});
+
+test("one secondary issuer can only reuse the current reporting grant", () => {
+  const config = testConfig();
+  const primary = config.trust[0];
+  if (!primary) throw new Error("Missing primary reporter");
+  const extra = reportIssuer(config);
+  const load = (entries: unknown[]) => parseTrust(JSON.stringify(entries));
+  expect(load([extra, primary])).toEqual([primary, extra]);
+  for (const rows of [
+    [extra],
+    [primary, { ...extra, reportOnly: "true" }],
+    [primary, { ...extra, reportOnly: false }],
+    [primary, { ...extra, reportOnly: undefined }],
+    [primary, { ...extra, scopes: ["operations.execute", "projects.read"] }],
+    [primary, { ...extra, scopes: [] }],
+    [primary, { ...extra, secret: primary.secret }],
+    [primary, { ...extra, secret: "short" }],
+    [primary, { ...extra, issuer: primary.issuer }],
+    [primary, { ...extra, serviceId: "post" }],
+    [primary, extra, { ...extra, issuer: "third", secret: "other".repeat(8) }],
+    [{ ...primary, scopes: ["projects.read"] }, extra],
+    [{ ...primary, secret: extra.secret }, extra],
+  ])
+    expect(() => load(rows)).toThrow("invalid configuration: CONNECT_SERVICE_TRUST");
+  const env = syntheticRuntimeEnv("postgres://qa@localhost/connect_test");
+  expect(() =>
+    loadConfig({
+      ...env,
+      CONNECT_SERVICE_TRUST: JSON.stringify(config.trust),
+      CONNECT_ROLES: '{"report":"analytics"}',
+    }),
+  ).toThrow("invalid configuration: CONNECT_SERVICE_TRUST");
 });

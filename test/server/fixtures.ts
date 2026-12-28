@@ -149,3 +149,15 @@ export function serviceToken(
     patch?.secret ?? trust.secret,
   );
 }
+
+export function reportIssuer(config: AppConfig) {
+  const grant = {
+    serviceId: config.roles.report,
+    issuer: "https://reports.example",
+    secret: "synthetic-reporting-credential-for-tests",
+    scopes: ["operations.execute"],
+    reportOnly: true as const,
+  };
+  config.trust.push(grant);
+  return grant;
+}

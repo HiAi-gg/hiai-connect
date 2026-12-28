@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { openString } from "../../../src/server/crypto/envelope.js";
 import type { Database } from "../../../src/server/db/client.js";
 import type { AppDeps } from "../../../src/server/deps.js";
-import { RETURN_URL, serviceToken } from "../fixtures.js";
+import { RETURN_URL, reportIssuer, serviceToken } from "../fixtures.js";
 import {
   asRecord,
   assertSecretFree,
@@ -377,9 +377,19 @@ test("Google OAuth allows only an explicitly bound GA4 report with verified read
   expect((await report("ga4.run_report", payload, (await project()).projectId)).status).toBe(403);
   expect((await report("ga4.create_data_stream", {})).status).toBe(404);
   expect((await report("google_ads.list_accessible_customers", {})).status).toBe(404);
+  const limited = serviceToken("marketing", reportIssuer(deps.config));
+  const read = (args: Record<string, unknown>) =>
+    send(app, "/api/v1/operations", {
+      token: limited,
+      body: { projectId, connectionId, operation: "ga4.run_report", payload: args },
+    });
+  expect((await read(payload)).status).toBe(200);
+  expect((await read({ ...payload, propertyId: "123" })).status).toBe(403);
+  expect((await read({ ...payload, expectedHostname: "other.example" })).status).toBe(403);
   await database.sql`update connections set verified_scopes = ARRAY[]::text[] where id = ${connectionId}`;
   expect((await report("ga4.run_report", payload)).status).toBe(403);
-  expect(calls).toHaveLength(2);
+  expect((await read(payload)).status).toBe(403);
+  expect(calls).toHaveLength(3);
 }, 20_000);
 
 test("one Google credential refreshes for two granted hosts without weakening the project fence", async () => {

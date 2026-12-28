@@ -8,6 +8,7 @@ export type VerifiedActor = {
   issuer: string;
   scopes: string[];
   actorId: string | null;
+  reportOnly?: true;
 };
 
 type JwtClaims = {
@@ -71,6 +72,22 @@ export function verifyServiceJwt(
   const claimed = scopes as string[];
   if (claimed.some((scope) => !trust.scopes.includes(scope))) {
     throw new HttpError(403, "scope_exceeds_trust");
+  }
+  if (trust.reportOnly) {
+    if (
+      trust.serviceId !== config.roles.report ||
+      claimed.length !== 1 ||
+      claimed[0] !== "operations.execute" ||
+      "actor" in payload
+    )
+      throw new HttpError(403, "scope_exceeds_trust");
+    return {
+      serviceId: trust.serviceId,
+      issuer: trust.issuer,
+      scopes: claimed,
+      actorId: null,
+      reportOnly: true,
+    };
   }
   let actorId: string | null = null;
   if ("actor" in payload && payload.actor !== undefined) {

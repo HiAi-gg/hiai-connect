@@ -131,11 +131,13 @@ export async function overview(deps: AppDeps) {
       };
     }),
     external: deps.config.external,
-    services: deps.config.trust.map((item) => ({
-      id: item.serviceId,
-      scopes: item.scopes,
-      projects: grants.filter((grant) => grant.service_id === item.serviceId).length,
-    })),
+    services: deps.config.trust
+      .filter((entry) => !entry.reportOnly)
+      .map((item) => ({
+        id: item.serviceId,
+        scopes: item.scopes,
+        projects: grants.filter((grant) => grant.service_id === item.serviceId).length,
+      })),
     grants: grants.map((item) => ({
       service: item.service_id,
       projectId: item.project_id,

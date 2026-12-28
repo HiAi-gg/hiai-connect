@@ -27,6 +27,7 @@ export type TrustEntry = {
   issuer: string;
   secret: string;
   scopes: string[];
+  reportOnly?: true;
 };
 
 export type OAuthClient = {
@@ -113,7 +114,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   if (!Number.isInteger(kekVersion) || !kekRing.has(kekVersion)) {
     throw new Error("missing configuration: CONNECT_KEK_VERSION");
   }
-  const trust = parseTrust(required(env, "CONNECT_SERVICE_TRUST"));
+  const roles = parseRoles(env.CONNECT_ROLES);
+  const trust = parseTrust(required(env, "CONNECT_SERVICE_TRUST"), roles.report);
   if (trust.length === 0) throw new Error("missing configuration: CONNECT_SERVICE_TRUST");
   const ga4Portfolio = parseGa4Portfolio(env.CONNECT_GA4_PORTFOLIO);
   const intelligenceBindings = parseIntelligenceBindings(env.CONNECT_INTELLIGENCE_BINDINGS);
@@ -140,7 +142,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     chatgptTimeoutMs: numberEnv(env.CONNECT_CHATGPT_TIMEOUT_MS, 20_000),
     buildSha: env.CONNECT_BUILD_SHA?.trim() || "unknown",
     refreshWorker: env.CONNECT_REFRESH_WORKER === "true",
-    roles: parseRoles(env.CONNECT_ROLES),
+    roles,
     serviceActions: parseServiceActions(env.CONNECT_SERVICE_ACTIONS, RESERVED_GROUPS),
     allowLiveWrites: env.CONNECT_ALLOW_LIVE_WRITES === "true",
     ...(env.CONNECT_LINKEDIN_VERSION ? { linkedinVersion: env.CONNECT_LINKEDIN_VERSION } : {}),
@@ -211,7 +213,7 @@ export function parseKekRing(raw: string): Map<number, Buffer> {
   return ring;
 }
 
-export function parseTrust(raw: string): TrustEntry[] {
+export function parseTrust(raw: string, reportService = DEFAULT_ROLES.report): TrustEntry[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -244,14 +246,45 @@ export function parseTrust(raw: string): TrustEntry[] {
     ) {
       throw new Error("invalid configuration: CONNECT_SERVICE_TRUST");
     }
-    entries.push({ serviceId, issuer, secret, scopes: scopes as string[] });
+    const reportOnly = record.reportOnly;
+    if (
+      reportOnly !== undefined &&
+      (reportOnly !== true ||
+        serviceId !== reportService ||
+        secret.length < 32 ||
+        scopes.length !== 1 ||
+        scopes[0] !== "operations.execute")
+    ) {
+      throw new Error("invalid configuration: CONNECT_SERVICE_TRUST");
+    }
+    entries.push({
+      serviceId,
+      issuer,
+      secret,
+      scopes: scopes as string[],
+      ...(reportOnly === true ? { reportOnly: true } : {}),
+    });
   }
-  const services = new Set(entries.map((entry) => entry.serviceId));
+  // Existing OAuth and project-grant lookups are by service. Keep exactly
+  // one primary entry per service and return it before any secondary issuer.
+  const primary = entries.filter((entry) => !entry.reportOnly);
+  const secondary = entries.filter((entry) => entry.reportOnly);
+  const reporter = primary.find((entry) => entry.serviceId === reportService);
+  const services = new Set(primary.map((entry) => entry.serviceId));
   const issuers = new Set(entries.map((entry) => entry.issuer));
-  if (services.size !== entries.length || issuers.size !== entries.length) {
+  if (
+    services.size !== primary.length ||
+    issuers.size !== entries.length ||
+    secondary.length > 1 ||
+    secondary.some(
+      (extra) =>
+        !reporter?.scopes.includes("operations.execute") ||
+        primary.some((entry) => entry.secret === extra.secret),
+    )
+  ) {
     throw new Error("invalid configuration: CONNECT_SERVICE_TRUST");
   }
-  return entries;
+  return [...primary, ...secondary];
 }
 
 export async function resolveBuildSha(explicit: string | undefined): Promise<string> {
