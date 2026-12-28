@@ -1,24 +1,13 @@
 import type { Access } from "../../core/types.js";
 import { writeScopeFor } from "../operations/fixed.js";
 import { restOperation } from "../operations/rest.js";
+import { ACTIVE_CONNECTION_PROVIDERS, PENDING_PROVIDERS } from "../providers/catalog.js";
 
 /**
- * Actions that a service performs itself after asking for a decision. The access level is fixed
- * here, so a caller cannot describe a publication as a draft.
+ * Actions that a service performs itself after asking for a decision. CONNECT_SERVICE_ACTIONS can
+ * add more. The access level is fixed on the server, so a caller cannot describe a publication as a draft.
  */
 export const SERVICE_ACTIONS: Record<string, Access> = {
-  "store.catalog_list": "read",
-  "store.item_get": "read",
-  "store.translations_missing": "read",
-  "store.products_from_links": "draft",
-  "store.product_update": "write",
-  "store.collection_save": "write",
-  "store.collections_order": "write",
-  "store.collection_layout": "write",
-  "store.photo_upload_link": "write",
-  "store.guide_save": "write",
-  "store.products_publish": "write",
-  "store.item_unpublish": "write",
   "email.campaign": "write",
   "email.send": "write",
   "email.test": "internal",
@@ -34,6 +23,16 @@ export const SERVICE_ACTIONS: Record<string, Access> = {
   "content.draft": "draft",
   "agent.task": "internal",
 };
+
+/** The first word of everything the server knows itself. Own actions need another one. */
+export const RESERVED_GROUPS: ReadonlySet<string> = new Set(
+  [
+    ...Object.keys(SERVICE_ACTIONS),
+    ...ACTIVE_CONNECTION_PROVIDERS,
+    ...PENDING_PROVIDERS,
+    "search_console",
+  ].map((name) => name.split(".")[0] ?? name),
+);
 
 /** Never available through this route, whatever the rules say. */
 export const BLOCKED_ACTIONS: Record<string, string> = {

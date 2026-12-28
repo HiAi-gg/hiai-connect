@@ -26,7 +26,7 @@ import { runGated } from "../gate/gate.js";
 import { gateRoutes } from "../gate/routes.js";
 import { finishOAuth, importPendingOAuthState, startOAuth } from "../oauth/flow.js";
 import { forwardRequest } from "../operations/forward.js";
-import { isKnownScope, isServiceId, ROLES } from "../providers/catalog.js";
+import { isKnownScope, isServiceId } from "../providers/catalog.js";
 import { executableOperations, pendingOperations } from "../providers/registry.js";
 import { evaluateReadiness } from "../readiness.js";
 import { refreshConnection } from "../refresh/refresh.js";
@@ -238,7 +238,7 @@ async function createProject(
   const requestedService =
     typeof body.sourceService === "string" ? body.sourceService : actor.serviceId;
   if (!isServiceId(requestedService)) throw new HttpError(400, "invalid_payload");
-  if (actor.serviceId !== ROLES.manage && requestedService !== actor.serviceId) {
+  if (actor.serviceId !== deps.config.roles.manage && requestedService !== actor.serviceId) {
     throw new HttpError(403, "source_service_mismatch");
   }
   const grantScopes = Array.isArray(body.grantScopes) ? body.grantScopes : actor.scopes;
@@ -327,7 +327,7 @@ async function revokeGrant(
 ) {
   rejectUnknown(body, ["projectId", "serviceId"]);
   requireScope(actor.scopes, "projects.write");
-  if (actor.serviceId !== ROLES.manage) throw new HttpError(403, "insufficient_scope");
+  if (actor.serviceId !== deps.config.roles.manage) throw new HttpError(403, "insufficient_scope");
   const projectId = requireString(body, "projectId", 80);
   const serviceId = requireString(body, "serviceId", 32);
   if (!isServiceId(serviceId)) throw new HttpError(400, "invalid_payload");
@@ -358,7 +358,7 @@ async function readGrantBody(
 ): Promise<{ serviceId: string; projectId: string; scopes: string[] }> {
   rejectUnknown(body, ["projectId", "serviceId", "scopes"]);
   requireScope(actor.scopes, "projects.write");
-  if (actor.serviceId !== ROLES.manage) throw new HttpError(403, "insufficient_scope");
+  if (actor.serviceId !== deps.config.roles.manage) throw new HttpError(403, "insufficient_scope");
   const projectId = requireString(body, "projectId", 80);
   const serviceId = requireString(body, "serviceId", 32);
   if (!isServiceId(serviceId)) throw new HttpError(400, "invalid_payload");

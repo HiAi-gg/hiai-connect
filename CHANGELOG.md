@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.4
 
-- Server: three more store actions: the order of collections, the layout of a collection cover and a link for uploading a photo.
-- Server: `CONNECT_STORE_ACTOR` accepts several people, separated by commas.
+- Server: `CONNECT_SERVICE_ACTIONS` adds the actions of your own services. They can be limited to named people, one exact content and one receipt.
+- Server: `CONNECT_ROLES` gives other names to the callers that manage, publish and read shared analytics.
+- Server: the built-in `store.*` actions and the settings `CONNECT_STORE_*` are gone. List such actions in `CONNECT_SERVICE_ACTIONS` before you update.
 
 ## 0.4.3
 

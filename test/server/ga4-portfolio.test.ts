@@ -24,25 +24,23 @@ const report = {
 };
 
 test("isolates distinct hosts sharing the same Google property", () => {
-  expect(portfolioBinding(portfolio, "marketing", report)).toEqual(bindings[0]);
+  expect(portfolioBinding(portfolio, true, report)).toEqual(bindings[0]);
   expect(
-    portfolioBinding(portfolio, "marketing", {
+    portfolioBinding(portfolio, true, {
       ...report,
       projectId: "meadow-ru",
       payload: { ...report.payload, expectedHostname: "orchard.example" },
     }),
   ).toEqual(bindings[1]);
+  expect(() => portfolioBinding(portfolio, true, { ...report, projectId: "meadow-ru" })).toThrow();
   expect(() =>
-    portfolioBinding(portfolio, "marketing", { ...report, projectId: "meadow-ru" }),
-  ).toThrow();
-  expect(() =>
-    portfolioBinding(portfolio, "marketing", {
+    portfolioBinding(portfolio, true, {
       ...report,
       payload: { ...report.payload, propertyId: "7" },
     }),
   ).toThrow();
   expect(() =>
-    portfolioBinding(portfolio, "marketing", {
+    portfolioBinding(portfolio, true, {
       ...report,
       payload: { ...report.payload, expectedHostname: "www.meadow.example" },
     }),
@@ -50,13 +48,11 @@ test("isolates distinct hosts sharing the same Google property", () => {
 });
 
 test("shared credential is unavailable to other callers and operations", () => {
-  expect(() => portfolioBinding(portfolio, "kit", report)).toThrow();
+  expect(() => portfolioBinding(portfolio, false, report)).toThrow();
   expect(() =>
-    portfolioBinding(portfolio, "marketing", { ...report, operation: "ga4.run_realtime_report" }),
+    portfolioBinding(portfolio, true, { ...report, operation: "ga4.run_realtime_report" }),
   ).toThrow();
-  expect(
-    portfolioBinding(portfolio, "marketing", { ...report, connectionId: "legacy" }),
-  ).toBeUndefined();
+  expect(portfolioBinding(portfolio, true, { ...report, connectionId: "legacy" })).toBeUndefined();
   expect(() =>
     parseGa4Portfolio(
       JSON.stringify({

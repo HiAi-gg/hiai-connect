@@ -65,9 +65,11 @@ describe("social product owner boundary", () => {
     }
     for (const operation of [...SOCIAL_WRITES, "x.publish_tweet"]) {
       for (const serviceId of NON_POST) {
-        expect(socialProductOwnerDenial(serviceId, operation)).toBe("product_owner_denied");
+        expect(socialProductOwnerDenial(serviceId === "post", operation)).toBe(
+          "product_owner_denied",
+        );
       }
-      expect(socialProductOwnerDenial("post", operation)).toBeNull();
+      expect(socialProductOwnerDenial(true, operation)).toBeNull();
     }
   });
 
@@ -83,7 +85,7 @@ describe("social product owner boundary", () => {
     for (const operation of [...READS, ...TELEGRAM, ...ADS_GA4_WRITES, ...UNKNOWN]) {
       expect(socialWriteScope(operation)).toBeNull();
       for (const serviceId of ALL) {
-        expect(socialProductOwnerDenial(serviceId, operation)).toBeNull();
+        expect(socialProductOwnerDenial(serviceId === "post", operation)).toBeNull();
       }
     }
   });

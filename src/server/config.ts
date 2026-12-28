@@ -1,13 +1,17 @@
 import { HttpError } from "./errors.js";
+import { RESERVED_GROUPS } from "./gate/actions.js";
 import { type ExternalConnections, jsonObject, parseExternal } from "./gate/external.js";
+import { type ActionGroups, parseServiceActions } from "./gate/service-actions.js";
 import { parseCallbackRegistry, type RegisteredCallback } from "./oauth/registry.js";
 import { type Ga4Portfolio, parseGa4Portfolio } from "./operations/ga4-portfolio.js";
 import { type IntelligenceBinding, parseIntelligenceBindings } from "./operations/intelligence.js";
 import {
   ACTIVE_OAUTH_PROVIDERS,
+  DEFAULT_ROLES,
   isKnownScope,
   isServiceId,
   type OauthProvider,
+  type Roles,
   type ServiceId,
 } from "./providers/catalog.js";
 
@@ -44,7 +48,9 @@ export type AppConfig = {
   chatgptTimeoutMs: number;
   buildSha: string;
   refreshWorker: boolean;
-  storeWrites?: { project: string; store: string; org: string; actors: string[] };
+  roles: Roles;
+  /** Actions of your own services, next to the built-in ones. */
+  serviceActions: ActionGroups;
   allowLiveWrites: boolean;
   linkedinVersion?: string;
   appCredentials: Partial<Record<OauthProvider, OAuthClient>>;
@@ -134,21 +140,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     chatgptTimeoutMs: numberEnv(env.CONNECT_CHATGPT_TIMEOUT_MS, 20_000),
     buildSha: env.CONNECT_BUILD_SHA?.trim() || "unknown",
     refreshWorker: env.CONNECT_REFRESH_WORKER === "true",
-    ...(env.CONNECT_STORE_PROJECT &&
-    env.CONNECT_STORE_ID &&
-    env.CONNECT_STORE_ORG &&
-    env.CONNECT_STORE_ACTOR
-      ? {
-          storeWrites: {
-            project: env.CONNECT_STORE_PROJECT,
-            store: env.CONNECT_STORE_ID,
-            org: env.CONNECT_STORE_ORG,
-            actors: env.CONNECT_STORE_ACTOR.split(",")
-              .map((id) => id.trim())
-              .filter(Boolean),
-          },
-        }
-      : {}),
+    roles: parseRoles(env.CONNECT_ROLES),
+    serviceActions: parseServiceActions(env.CONNECT_SERVICE_ACTIONS, RESERVED_GROUPS),
     allowLiveWrites: env.CONNECT_ALLOW_LIVE_WRITES === "true",
     ...(env.CONNECT_LINKEDIN_VERSION ? { linkedinVersion: env.CONNECT_LINKEDIN_VERSION } : {}),
     appCredentials: {
@@ -168,6 +161,21 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     external: parseExternal(env.CONNECT_EXTERNAL_CONNECTIONS),
     catalogExtra: jsonObject("CONNECT_CATALOG_EXTRA", env.CONNECT_CATALOG_EXTRA) ?? {},
   };
+}
+
+/** Replaces the names of the callers that carry a role. A missing role keeps its usual name. */
+export function parseRoles(raw?: string): Roles {
+  const value = jsonObject("CONNECT_ROLES", raw) ?? {};
+  const roles = { ...DEFAULT_ROLES, ...value };
+  const names: unknown[] = Object.values(roles);
+  if (
+    names.length !== 3 ||
+    names.some((name) => typeof name !== "string" || !isServiceId(name)) ||
+    new Set(names).size !== 3
+  ) {
+    throw new Error("invalid configuration: CONNECT_ROLES");
+  }
+  return roles;
 }
 
 function numberEnv(value: string | undefined, fallback: number): number {

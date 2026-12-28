@@ -15,10 +15,10 @@ import { findConnection, findProject, requireActorProject, requireScope } from "
 import type { AppDeps } from "../deps.js";
 import { HttpError } from "../errors.js";
 import { readObject, rejectUnknown, requireString } from "../http/body.js";
-import { ROLES } from "../providers/catalog.js";
 import { BLOCKED_ACTIONS, RULE_WORDS, SERVICE_ACTIONS } from "./actions.js";
 import { actorName, auditHistory, core, ENVIRONMENT, engineOf } from "./gate.js";
 import { overview } from "./overview.js";
+import { exactGroup, groupAccess } from "./service-actions.js";
 
 type Status = { status?: number | string };
 export type Adapt = (
@@ -29,7 +29,7 @@ export type Adapt = (
 
 const STATUSES = ["pending", "approved", "rejected", "revoked", "superseded", "used"];
 
-/** Panel routes are for Admin acting for a signed-in person. They cover every project. */
+/** Panel routes are for the managing service acting for a signed-in person. They cover every project. */
 export function gateRoutes(
   deps: AppDeps,
   adapt: Adapt,
@@ -37,9 +37,10 @@ export function gateRoutes(
 ) {
   const operator = async (request: Request, scope: string): Promise<string> => {
     const actor = await actorOf(request);
-    if (actor.serviceId !== ROLES.manage) throw new HttpError(403, "insufficient_scope");
+    if (actor.serviceId !== deps.config.roles.manage) {
+      throw new HttpError(403, "insufficient_scope");
+    }
     requireScope(actor.scopes, scope);
-    if (actor.serviceId !== ROLES.manage) throw new HttpError(403, "insufficient_scope");
     if (!actor.actorId) throw new HttpError(403, "actor_required");
     return actorName(actor);
   };
@@ -49,6 +50,7 @@ export function gateRoutes(
     }
     return value;
   };
+  const exact = (action: string) => exactGroup(deps.config.serviceActions, action) !== undefined;
   const query = (request: Request, key: string) => new URL(request.url).searchParams.get(key);
 
   return new Elysia()
@@ -191,8 +193,8 @@ export function gateRoutes(
         if (state !== "succeeded" && state !== "failed")
           throw new HttpError(400, "invalid_payload");
         const id = requireString(body, "id", 80);
-        if ((await engineOf(deps).execution(id))?.action.startsWith("store."))
-          throw new HttpError(403, "store_receipt_required");
+        if (exact((await engineOf(deps).execution(id))?.action ?? ""))
+          throw new HttpError(403, "receipt_required");
         return core(engineOf(deps).reconcile(id, { state }, by));
       }),
     )
@@ -254,7 +256,7 @@ export function gateRoutes(
         const { id, effect, code, explanation, ruleIds, policyVersions } = decision;
         // An audit-only check must never allocate another execution or approval.
         // Match the exact fingerprint and the currently evaluated rule basis.
-        if (action.action.startsWith("store.") && effect === "review") {
+        if (exact(action.action) && effect === "review") {
           const [match] = await deps.database.sql`
             select e.id from gate_executions e
             join gate_decisions d on d.id=${id} and d.fingerprint=e.fingerprint
@@ -296,13 +298,13 @@ export function gateRoutes(
         if (
           !found ||
           found.actor.split(":")[0] !== actor.serviceId ||
-          (found.action.startsWith("store.") && found.actor !== actorName(actor))
+          (exact(found.action) && found.actor !== actorName(actor))
         ) {
           throw new HttpError(404, "execution_not_found");
         }
         const access = await requireActorProject(deps.database, actor, found.project);
         requireScope(access.scopes, "actions.submit");
-        if (found.action.startsWith("store.")) {
+        if (exact(found.action)) {
           const receipt = body.receipt as { digest?: string; status?: string } | null;
           const [row] = await deps.database
             .sql`select request from gate_executions where id=${found.id}`;
@@ -363,6 +365,10 @@ export function gateRoutes(
     );
 }
 
+/** An exact command is named by its group and a hash: `shop:<64 hex digits>`. */
+const isKeyOf = (group: string, key: string) =>
+  key.startsWith(`${group}:`) && /^[a-f0-9]{64}$/.test(key.slice(group.length + 1));
+
 /** Builds the request on the server. The caller supplies content facts, never its own rights. */
 async function submitted(
   deps: AppDeps,
@@ -390,7 +396,9 @@ async function submitted(
   const { projectId: _projectId, observed: _observed, ...rest } = body;
   const project = requireString(body, "projectId", 80);
   const action = requireString(body, "action", 120);
-  const access = Object.hasOwn(SERVICE_ACTIONS, action) ? SERVICE_ACTIONS[action] : undefined;
+  const access = Object.hasOwn(SERVICE_ACTIONS, action)
+    ? SERVICE_ACTIONS[action]
+    : groupAccess(deps.config.serviceActions, action);
   if (!access) throw new HttpError(404, "unknown_operation");
   const granted = await requireActorProject(deps.database, actor, project);
   requireScope(granted.scopes, "actions.submit");
@@ -400,9 +408,12 @@ async function submitted(
   ) {
     throw new HttpError(400, "invalid_payload", "Send opaque recipient ids");
   }
-  if (action.startsWith("store.")) {
-    if (actor.serviceId !== ROLES.manage) throw new HttpError(403, "insufficient_scope");
-    if (!actor.actorId) throw new HttpError(403, "actor_required");
+  const group = exactGroup(deps.config.serviceActions, action);
+  if (group) {
+    const person = actor.actorId;
+    if (actor.serviceId !== deps.config.roles.manage)
+      throw new HttpError(403, "insufficient_scope");
+    if (!person) throw new HttpError(403, "actor_required");
     rejectUnknown(body, [
       "projectId",
       "action",
@@ -415,20 +426,19 @@ async function submitted(
     if (
       !/^[a-f0-9]{64}$/.test(requireString(body, "content", 64)) ||
       !/^[a-z0-9][a-z0-9-]{0,80}$/.test(requireString(body, "accountId", 81)) ||
-      !/^store:[a-f0-9]{64}$/.test(requireString(body, "idempotencyKey", 70)) ||
+      !isKeyOf(group.name, requireString(body, "idempotencyKey", 100)) ||
       body.subject !== body.idempotencyKey ||
       !requireString(body, "resource", 120)
     )
       throw new HttpError(400, "invalid_payload");
-    const pilot = deps.config.storeWrites;
     if (
       access !== "read" &&
-      !(
-        pilot &&
-        pilot.project === project &&
-        pilot.store === body.accountId &&
-        pilot.org === body.resource &&
-        pilot.actors.includes(actor.actorId)
+      !group.writers.some(
+        (writer) =>
+          writer.project === project &&
+          writer.account === body.accountId &&
+          writer.resource === body.resource &&
+          writer.actors.includes(person),
       )
     )
       throw new HttpError(403, "live_writes_disabled");

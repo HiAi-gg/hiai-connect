@@ -1,16 +1,18 @@
 import { REST_PROVIDERS } from "../operations/rest.js";
 import { SOCIAL_OAUTH_PROVIDERS } from "./social.js";
 
-/** Any name can call the server. These three also carry a role. */
-export const ROLES = {
-  /** Manages projects, grants, rules and approvals. */
-  manage: "admin",
-  /** The only caller that may publish to social networks. */
-  publish: "post",
-  /** Reads analytics through the shared Google connections. */
-  report: "marketing",
-} as const;
 export type ServiceId = string;
+
+/** Any name can call the server. Three callers also carry a role, see CONNECT_ROLES. */
+export type Roles = {
+  /** Manages projects, grants, rules and approvals. */
+  manage: ServiceId;
+  /** The only caller that may publish to social networks. */
+  publish: ServiceId;
+  /** Reads analytics through the shared Google connections. */
+  report: ServiceId;
+};
+export const DEFAULT_ROLES: Roles = { manage: "admin", publish: "post", report: "marketing" };
 
 export const GA4_PORTFOLIO_DISCOVER_SCOPE = "ga4.portfolio.discover";
 
