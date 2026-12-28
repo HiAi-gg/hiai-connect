@@ -428,7 +428,7 @@ async function submitted(
         pilot.project === project &&
         pilot.store === body.accountId &&
         pilot.org === body.resource &&
-        pilot.actor === actor.actorId
+        pilot.actors.includes(actor.actorId)
       )
     )
       throw new HttpError(403, "live_writes_disabled");

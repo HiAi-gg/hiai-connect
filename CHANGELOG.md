@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Server: three more store actions: the order of collections, the layout of a collection cover and a link for uploading a photo.
+- Server: `CONNECT_STORE_ACTOR` accepts several people, separated by commas.
+
 ## 0.4.3
 
 - The release has a file with a fixed name, so one install command always gives the newest version.

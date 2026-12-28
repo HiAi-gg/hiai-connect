@@ -382,7 +382,7 @@ test("store command requires the exact approval and actor, then reconciles a los
   const begin = async () => dataOf((await call("actions/begin", input, token)).json);
   expect((await call("actions/begin", input, token)).status).toBe(403);
   config.allowLiveWrites = false;
-  config.storeWrites = { project: alpha, store: "shop", org: "demo", actor: "editor" };
+  config.storeWrites = { project: alpha, store: "shop", org: "demo", actors: ["owner", "editor"] };
   for (const delta of [{ projectId: beta }, { accountId: "other" }, { resource: "other" }])
     expect((await call("actions/begin", { ...input, ...delta }, token)).status).toBe(403);
   expect(
@@ -442,7 +442,7 @@ test("store command requires the exact approval and actor, then reconciles a los
 });
 
 test("store rejections, policy and the live switch stop the command", async () => {
-  config.storeWrites = { project: alpha, store: "shop", org: "demo", actor: "editor" };
+  config.storeWrites = { project: alpha, store: "shop", org: "demo", actors: ["owner", "editor"] };
   const token = as("admin", ["actions.submit"], "editor");
   const key = `store:${"f".repeat(64)}`;
   const input = {
